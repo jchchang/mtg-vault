@@ -10,6 +10,7 @@ import { chromium, devices } from 'playwright';
 const base = process.argv[2] || 'http://localhost:4173/mtg-vault/';
 const out = process.argv[3] || '/tmp/mtg-e2e';
 const API_KEY = process.env.FIREBASE_API_KEY;
+const PROJECT = process.env.FIREBASE_PROJECT_ID || 'mtg-vault-26z23';
 await mkdir(out, { recursive: true });
 const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' } : undefined;
 const browser = await chromium.launch({ proxy });
@@ -262,6 +263,25 @@ try {
   await d2.page.getByRole('button', { name: 'Delete all my data' }).click();
   await d2.page.waitForSelector('text=All data deleted', { timeout: 30000 });
   ok('test data deleted', true);
+
+  // check Firestore itself (REST API, signed in as the test user) — nothing may be left under users/{uid}
+  if (API_KEY) {
+    const s = await (await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, returnSecureToken: true }),
+    })).json();
+    const userPath = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/users/${s.localId}`;
+    const H = { Authorization: `Bearer ${s.idToken}` };
+    const userDocStatus = (await fetch(userPath, { headers: H })).status;
+    const left = {};
+    for (const col of ['lists', 'entries', 'meta']) {
+      const r = await fetch(`${userPath}/${col}?pageSize=50`, { headers: H });
+      left[col] = r.ok ? ((await r.json()).documents ?? []).length : `HTTP ${r.status}`;
+    }
+    ok('"Delete all my data" leaves nothing in Firestore (profile doc, lists, entries, history)', userDocStatus === 404 && Object.values(left).every((n) => n === 0), `users/{uid} → HTTP ${userDocStatus}; ${JSON.stringify(left)}`);
+  }
+  ok('no uncaught errors on device 2', d2.page.errors.length === 0, d2.page.errors.slice(0, 3).join(' / '));
   await d2.ctx.close();
 } catch (e) {
   exitCode = 1;

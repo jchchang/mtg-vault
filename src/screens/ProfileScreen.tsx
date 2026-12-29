@@ -95,7 +95,7 @@ export default function ProfileScreen() {
           className="btn danger block"
           style={{ marginTop: 18 }}
           onClick={async () => {
-            if (!window.confirm('Delete ALL your decks, binders and lists from the cloud? This cannot be undone.')) return;
+            if (!window.confirm('Delete ALL your decks, binders, lists, value history and settings from the cloud? This cannot be undone.')) return;
             try {
               await deleteAllData();
               toast('All data deleted');

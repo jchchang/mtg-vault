@@ -398,6 +398,9 @@ export async function deleteAllData() {
     ...state.lists.map((l) => (b: ReturnType<typeof writeBatch>) => b.delete(doc(listsCol(), l.id))),
   ];
   ops.push((b) => b.delete(doc(db, 'users', requireUid(), 'meta', 'history')));
+  // the profile doc (createdAt + settings) too, so nothing is left under users/{uid};
+  // saveSettings() uses setDoc(merge) and recreates it if settings are changed later
+  ops.push((b) => b.delete(userDoc()));
   await commitInChunks(ops);
 }
 
