@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { IExternal, IFlip, IPlus } from '../components/icons';
+import { FINISH_LABEL, VersionList } from '../components/VersionList';
 import { Empty, errorToast, Header, Loading, ManaCost, RulesText, Sheet, Stepper, toast, Toggle } from '../components/ui';
 import { GC_CATEGORY_LABEL } from '../lib/bracket';
 import { commanderEligibility } from '../lib/commander';
@@ -7,46 +8,11 @@ import { useLocalStorage } from '../lib/hooks';
 import { LANG_LABELS, parsePrice } from '../lib/normalize';
 import { formatUSD, priceFor } from '../lib/prices';
 import { navigate, useRoute } from '../lib/router';
-import { cardImage, finishesOf, getCard, getNamed, getPrints, getRulings, getSets, hasBackFace, type Ruling, type SetInfo, snapFromCard } from '../lib/scryfall';
+import { cardImage, finishesOf, getCard, getNamed, getPrints, getRulings, hasBackFace, type Ruling, snapFromCard } from '../lib/scryfall';
 import { addCard, createList, useStore } from '../lib/store';
 import { type Board, CONDITIONS, type Condition, type Finish, type ScryfallCard } from '../lib/types';
 import type { RecentCard } from './SearchScreen';
 
-
-const FINISH_LABEL: Record<Finish, string> = { nonfoil: 'Normal', foil: 'Foil', etched: 'Etched' };
-
-export function PriceGrid({ card }: { card: ScryfallCard }) {
-  const db = useStore((s) => s.priceDb);
-  const finishes = finishesOf(card);
-  const snap = snapFromCard(card);
-  const prices = finishes.map((f) => priceFor(snap, f, db));
-  return (
-    <div className="price-grid" style={{ ['--cols' as string]: finishes.length }}>
-      <span />
-      {finishes.map((f) => (
-        <span key={f} className={`h ${f}`}>
-          {FINISH_LABEL[f]}
-        </span>
-      ))}
-      {(['low', 'mid', 'market'] as const).map((row) => (
-        <Row key={row} row={row} values={prices.map((p) => p[row])} />
-      ))}
-    </div>
-  );
-}
-
-function Row({ row, values }: { row: 'low' | 'mid' | 'market'; values: (number | null)[] }) {
-  return (
-    <>
-      <span className={`l ${row}`}>{row.toUpperCase()}</span>
-      {values.map((v, i) => (
-        <span key={i} className="v">
-          {formatUSD(v)}
-        </span>
-      ))}
-    </>
-  );
-}
 
 const LEGAL_FORMATS: [string, string][] = [
   ['standard', 'Standard'],
@@ -82,16 +48,12 @@ export default function CardScreen() {
   const route = useRoute();
   const [card, setCard] = useState<ScryfallCard | null>(null);
   const [prints, setPrints] = useState<ScryfallCard[] | null>(null);
-  const [sets, setSets] = useState<Map<string, SetInfo> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<'versions' | 'details'>('versions');
   const [face, setFace] = useState(0);
-  const [filter, setFilter] = useState('');
-  const [sort, setSort] = useState<'new' | 'low' | 'high'>('new');
   const [addFor, setAddFor] = useState<ScryfallCard | null>(null);
   const [rulings, setRulings] = useState<Ruling[] | null>(null);
   const [, setRecent] = useLocalStorage<RecentCard[]>('recent-cards', []);
-  const db = useStore((s) => s.priceDb);
   const entries = useStore((s) => s.entries);
   const lists = useStore((s) => s.lists);
 
@@ -129,9 +91,6 @@ export default function CardScreen() {
   }, [key, byName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    getSets().then(setSets).catch(() => undefined);
-  }, []);
-  useEffect(() => {
     if (tab === 'details' && card && !rulings) getRulings(card).then(setRulings).catch(() => setRulings([]));
   }, [tab, card, rulings]);
   useEffect(() => setRulings(null), [card?.oracle_id]);
@@ -142,21 +101,6 @@ export default function CardScreen() {
     for (const e of entries) if (e.oid === card.oracle_id) byList.set(e.l, (byList.get(e.l) ?? 0) + e.qty);
     return [...byList.entries()].map(([l, n]) => ({ list: lists.find((x) => x.id === l), n })).filter((x) => x.list);
   }, [entries, lists, card]);
-
-  const shownPrints = useMemo(() => {
-    if (!prints) return [];
-    const f = filter.trim().toLowerCase();
-    let ps = f ? prints.filter((p) => p.set_name.toLowerCase().includes(f) || p.set.toLowerCase() === f) : prints;
-    if (sort !== 'new') {
-      const val = (p: ScryfallCard) => {
-        const snap = snapFromCard(p);
-        const vals = finishesOf(p).map((fi) => priceFor(snap, fi, db).market ?? Number.POSITIVE_INFINITY);
-        return Math.min(...vals);
-      };
-      ps = [...ps].sort((a, b) => (sort === 'low' ? val(a) - val(b) : (Number.isFinite(val(b)) ? val(b) : -1) - (Number.isFinite(val(a)) ? val(a) : -1)));
-    }
-    return ps;
-  }, [prints, filter, sort, db]);
 
   if (error) {
     return (
@@ -179,14 +123,6 @@ export default function CardScreen() {
   const img = cardImage(card, 'large', face) ?? cardImage(card, 'normal', face);
   const art = cardImage(card, 'art_crop', face);
   const elig = commanderEligibility(card);
-
-  // group consecutive prints by set (only when sorted by date)
-  const groups: { set: string; name: string; items: ScryfallCard[] }[] = [];
-  for (const p of shownPrints) {
-    const g = groups[groups.length - 1];
-    if (sort === 'new' && g && g.set === p.set) g.items.push(p);
-    else groups.push({ set: p.set, name: p.set_name, items: [p] });
-  }
 
   return (
     <div className="screen">
@@ -264,51 +200,7 @@ export default function CardScreen() {
       </div>
 
       {tab === 'versions' ? (
-        <>
-          <div className="row" style={{ marginTop: 12 }}>
-            <input className="input" placeholder="Filter sets" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter versions by set" />
-          </div>
-          <div className="chips" style={{ marginTop: 8 }}>
-            <span className="small muted" style={{ alignSelf: 'center' }}>TCGplayer prices · sort:</span>
-            {(
-              [
-                ['new', 'Newest'],
-                ['low', 'Cheapest'],
-                ['high', 'Priciest'],
-              ] as const
-            ).map(([v, l]) => (
-              <button key={v} className={`chip ${sort === v ? 'active' : ''}`} onClick={() => setSort(v)}>
-                {l}
-              </button>
-            ))}
-          </div>
-          {!prints ? <Loading /> : null}
-          {groups.map((g, gi) => (
-            <div key={`${g.set}-${gi}`}>
-              <div className="set-header">
-                {sets?.get(g.set)?.icon ? <img src={sets.get(g.set)!.icon} alt="" /> : null}
-                <span className="ellipsis">{g.name}</span>
-                <span className="code">({g.set.toUpperCase()})</span>
-              </div>
-              {g.items.map((p) => (
-                <div key={p.id} className={`print ${p.id === card.id ? 'selected' : ''}`}>
-                  <button className="thumb-wrap" onClick={() => navigate(`card/${p.id}`, { replace: true })} aria-label={`Show ${p.set_name} #${p.collector_number}`}>
-                    <img className="thumb lg" src={cardImage(p, 'small') ?? ''} alt="" loading="lazy" />
-                    <span className="cn">#{p.collector_number}</span>
-                  </button>
-                  <PriceGrid card={p} />
-                  <button className="icon-btn accent" aria-label={`Add ${p.set_name} printing`} onClick={() => setAddFor(p)}>
-                    <IPlus />
-                  </button>
-                </div>
-              ))}
-            </div>
-          ))}
-          {prints && !shownPrints.length ? <Empty title="No versions match that filter" /> : null}
-          <p className="tiny dim" style={{ marginTop: 10 }}>
-            LOW / MID / MARKET are TCGplayer prices (updated daily{db?.asOf ? `, as of ${new Date(db.asOf).toLocaleDateString()}` : ''}).
-          </p>
-        </>
+        <VersionList prints={prints} selectedId={card.id} onAdd={setAddFor} onSelect={(p) => navigate(`card/${p.id}`, { replace: true })} />
       ) : (
         <div style={{ marginTop: 12 }}>
           <div className="panel">
@@ -366,7 +258,19 @@ export default function CardScreen() {
   );
 }
 
-export function AddToListSheet({ card, onClose }: { card: ScryfallCard | null; onClose: () => void }) {
+export function AddToListSheet({
+  card,
+  onClose,
+  defaultListId,
+  onAdded,
+}: {
+  card: ScryfallCard | null;
+  onClose: () => void;
+  /** list to preselect (e.g. the binder/deck the user is adding from) */
+  defaultListId?: string;
+  /** called after a successful add, before onClose (onClose alone also means "cancelled") */
+  onAdded?: () => void;
+}) {
   const user = useStore((s) => s.user);
   const lists = useStore((s) => s.lists);
   const entries = useStore((s) => s.entries);
@@ -384,10 +288,10 @@ export function AddToListSheet({ card, onClose }: { card: ScryfallCard | null; o
   const [busy, setBusy] = useState(false);
   const [newName, setNewName] = useState('');
 
-  const sorted = useMemo(
-    () => [...lists].sort((a, b) => (a.id === lastList ? -1 : b.id === lastList ? 1 : b.updatedAt - a.updatedAt)),
-    [lists, lastList],
-  );
+  const sorted = useMemo(() => {
+    const rank = (id: string) => (id === defaultListId ? 0 : id === lastList ? 1 : 2);
+    return [...lists].sort((a, b) => rank(a.id) - rank(b.id) || b.updatedAt - a.updatedAt);
+  }, [lists, lastList, defaultListId]);
   const target = lists.find((l) => l.id === listId);
 
   useEffect(() => {
@@ -399,7 +303,7 @@ export function AddToListSheet({ card, onClose }: { card: ScryfallCard | null; o
     setLang(settings.defaultLang);
     setPrice('');
     setProxy(false);
-    setListId((cur) => (lists.some((l) => l.id === cur) ? cur : (sorted[0]?.id ?? '')));
+    setListId((cur) => (defaultListId && lists.some((l) => l.id === defaultListId) ? defaultListId : lists.some((l) => l.id === cur) ? cur : (sorted[0]?.id ?? '')));
   }, [card]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -420,7 +324,9 @@ export function AddToListSheet({ card, onClose }: { card: ScryfallCard | null; o
     try {
       await addCard(target.id, card, { qty, finish, board, cond, lang, price: parsePrice(price), cur: price ? 'USD' : null, proxy });
       setLastList(target.id);
-      toast(`Added ${qty}× ${card.name} to ${target.name}`, { action: { label: 'View', run: () => navigate(`list/${target.id}`) } });
+      // no "View" link when the user is already looking at that list
+      toast(`Added ${qty}× ${card.name} to ${target.name}`, target.id === defaultListId ? {} : { action: { label: 'View', run: () => navigate(`list/${target.id}`) } });
+      onAdded?.();
       onClose();
     } catch (e) {
       errorToast(e);

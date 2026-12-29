@@ -133,6 +133,37 @@ try {
   ok('entry sheet lists printings with Low/Market and switches the owned copy to another version', target >= 0 && afterRows.length === 1 && afterRows[0].includes(targetVer) && /^2×/.test(afterRows[0]) && versionPriced / versionRows.length > 0.6, `${beforeVer} → ${targetVer}; ${versionPriced}/${versionRows.length} versions priced; row "${afterRows[0]}"`);
   await shot(page, 'version-changed');
 
+  // Add card by name inside the binder → choose the exact version from the same list (with prices) as the card page
+  await page.fill('input[aria-label="Add card by name"]', 'lightning bolt');
+  await page.waitForSelector('.dropdown .suggestion-row');
+  await shot(page, 'quick-add-dropdown');
+  await page.locator('.dropdown .suggestion', { hasText: 'Lightning Bolt' }).first().click();
+  await page.waitForFunction(() => document.querySelectorAll('.sheet .print').length > 20, null, { timeout: 30000 });
+  const pickRows = (await page.locator('.sheet .print').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+  const pickPriced = pickRows.filter((t) => /LOW .*\$\d.*MARKET .*\$\d/.test(t)).length;
+  const thumbLoaded = await page
+    .waitForFunction(() => { const i = document.querySelector('.sheet .print img'); return !!i && i.complete && i.naturalWidth > 0; }, null, { timeout: 30000 })
+    .then(() => true, () => false);
+  await shot(page, 'picker-versions');
+  await page.getByRole('button', { name: 'Add Magic 2010 #146', exact: true }).click();
+  await page.waitForSelector('.sheet button.primary >> text=Add 1 to My Binder');
+  const addHead = (await page.locator('.sheet').last().innerText()).replace(/\s+/g, ' ');
+  // stacked sheets, DOM order: picker backdrop, picker sheet, add backdrop, add sheet — each layer must sit above the previous
+  const zs = await page.$$eval('.sheet-backdrop, .sheet', (els) => els.map((e) => Number(getComputedStyle(e).zIndex)));
+  const stackOk = zs.length === 4 && zs.every((z, i) => i === 0 || z > zs[i - 1]);
+  await shot(page, 'picker-add-sheet');
+  await page.locator('.sheet button.primary', { hasText: 'Add 1 to My Binder' }).click();
+  await page.waitForSelector('text=Added 1× Lightning Bolt to My Binder');
+  await page.waitForFunction(() => [...document.querySelectorAll('.entry-row')].some((r) => r.textContent.includes('Lightning Bolt') && r.textContent.includes('M10 #146')), null, { timeout: 30000 });
+  const sheetsLeft = await page.locator('.sheet').count();
+  const scrollLocked = await page.evaluate(() => document.body.style.overflow === 'hidden');
+  ok(
+    'Add card by name → choose version: printings with LOW/MARKET, add sheet aimed at this binder, exact printing added',
+    pickRows.length > 20 && pickPriced / pickRows.length > 0.6 && thumbLoaded && stackOk && /Magic 2010 · #146/.test(addHead) && /Market \$\d/.test(addHead) && sheetsLeft === 0 && !scrollLocked,
+    `${pickPriced}/${pickRows.length} versions priced; thumbs load ${thumbLoaded}; z-stack ${zs.join('<')}; "${addHead.slice(0, 60)}"; sheets left ${sheetsLeft}, scroll locked ${scrollLocked}`,
+  );
+  await shot(page, 'picker-added');
+
   // import a Commander deck (text)
   await tab(page, 'Decks');
   await page.getByRole('button', { name: 'Import deck' }).click();
@@ -158,7 +189,7 @@ try {
   // add a Game Changer via quick add → 101 cards + Bracket 3
   await page.locator('.tabs button', { hasText: 'Cards' }).click();
   await page.fill('input[aria-label="Add card by name"]', 'demonic tutor');
-  await page.locator('.dropdown .suggestion').first().click();
+  await page.getByRole('button', { name: 'Quick add Demonic Tutor', exact: true }).click(); // one-tap path, default printing
   await page.waitForSelector('text=Added Demonic Tutor');
   await page.locator('.tabs button', { hasText: 'Check' }).click();
   await page.waitForSelector('text=1 problem found', { timeout: 60000 });

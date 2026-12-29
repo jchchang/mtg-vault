@@ -16,7 +16,9 @@ can sign in from any device.
    Tap one to see every printing with **TCGplayer LOW / MID / MARKET** for Normal / Foil / Etched.
 4. **Add it:** tap **+** (top right, or next to a specific printing) → pick a binder or deck → quantity → **Add**.
 5. **Decks:** **Decks → +** to create one (format *Commander*), or **↑** (import) to paste a decklist.
-   Inside a deck, use the *Add card by name* box; the first legendary creature becomes the commander.
+   Inside any binder, list or deck, type in *Add card by name*: tap a name to **choose the version** (every printing
+   with TCG Low / Mid / Market, like the Search tab), or its **+** to add the default printing in one tap.
+   In a Commander deck, the first legendary creature you add becomes the commander.
    Open the **Check** tab for legality and the estimated **Commander bracket**; **Hand** draws a sample hand.
 6. **Collection value:** **Collection** shows total TCG Market and TCG Low value, per binder.
    Tap a card in a binder or deck to change its quantity, **printing** (with prices), finish, condition or language.

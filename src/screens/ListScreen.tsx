@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { IChart, ICopy, IDownload, IEdit, IHand, IList, IMore, IPlus, ISearch, IShield, ITrash, IUpload } from '../components/icons';
+import { IChart, IChevron, ICopy, IDownload, IEdit, IHand, IList, IMore, IPlus, ISearch, IShield, ITrash, IUpload } from '../components/icons';
 import { ExportSheet, ImportSheet, ListEditSheet } from '../components/ListSheets';
+import { FINISH_LABEL, VersionList } from '../components/VersionList';
 import { ColorPips, Empty, errorToast, Header, Loading, ManaCost, Sheet, Stepper, toast, Toggle } from '../components/ui';
 import { commanderEligibility } from '../lib/commander';
 import { searchNames } from '../lib/fuzzy';
@@ -11,7 +12,8 @@ import { navigate, useRoute } from '../lib/router';
 import { cardImage, finishesOf, getCard, getNamed, getPrints, snapFromCard } from '../lib/scryfall';
 import { primaryType } from '../lib/stats';
 import { addCard, copyEntries, deleteEntries, deleteList, duplicateList, setQty, updateEntry, useStore } from '../lib/store';
-import { BOARDS, type Board, type CardList, CONDITIONS, type Condition, type Entry, type Finish, FORMATS, type ScryfallCard } from '../lib/types';
+import { BOARDS, type Board, type CardList, CONDITIONS, type Condition, type Entry, FORMATS, type ScryfallCard } from '../lib/types';
+import { AddToListSheet } from './CardScreen';
 import { DeckCheck, DeckStatsPanel, SampleHand } from './DeckPanels';
 import { Highlight } from './SearchScreen';
 
@@ -326,10 +328,12 @@ function EntryRow({ e, missing, showList, onOpen }: { e: Entry; missing: boolean
 function QuickAdd({ list }: { list: CardList }) {
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pick, setPick] = useState<string | null>(null); // name whose versions are being chosen
   const index = useNameIndex();
   const entries = useStore((s) => s.entries);
   const dq = useDebounced(q, 100);
-  const suggestions = index && dq.trim() ? searchNames(index, dq, 8) : [];
+  const suggestions = index && dq.trim() ? searchNames(index, dq, 10) : [];
+  // one tap: the default printing (fast path for deck building)
   const add = async (name: string) => {
     setBusy(true);
     try {
@@ -367,22 +371,84 @@ function QuickAdd({ list }: { list: CardList }) {
         />
       </div>
       {suggestions.length && q ? (
-        <div className="dropdown" role="listbox">
+        <div className="dropdown" role="listbox" aria-label="Matching cards">
           {suggestions.map((s) => (
-            <button key={s} className="suggestion" role="option" aria-selected={false} onClick={() => add(s)}>
-              <IPlus style={{ width: 16, height: 16, color: 'var(--accent)' }} />
-              <span className="grow ellipsis">
-                <Highlight text={s} query={q} />
-              </span>
-            </button>
+            <div key={s} className="suggestion-row">
+              {/* tap the name → choose the exact version with prices */}
+              <button className="suggestion" role="option" aria-selected={false} onClick={() => setPick(s)}>
+                <span className="grow ellipsis">
+                  <Highlight text={s} query={q} />
+                </span>
+                <span className="tiny muted" style={{ flex: 'none' }}>Versions</span>
+                <IChevron style={{ width: 14, height: 14, color: 'var(--text-3)', flex: 'none' }} />
+              </button>
+              <button className="quick-btn" aria-label={`Quick add ${s}`} disabled={busy} onClick={() => add(s)}>
+                <IPlus style={{ width: 18, height: 18 }} />
+              </button>
+            </div>
           ))}
         </div>
       ) : null}
+      <VersionPickerSheet
+        name={pick}
+        list={list}
+        onClose={() => setPick(null)}
+        onAdded={() => {
+          setPick(null);
+          setQ('');
+        }}
+      />
     </div>
   );
 }
 
-const FINISH_LABEL: Record<Finish, string> = { nonfoil: 'Normal', foil: 'Foil', etched: 'Etched' };
+/**
+ * "Choose version" sheet for Add card by name: every printing with TCGplayer LOW / MID / MARKET (same list as the
+ * card page); + opens the add sheet aimed at the current list. Cancelling the add sheet returns here.
+ */
+function VersionPickerSheet({ name, list, onClose, onAdded }: { name: string | null; list: CardList; onClose: () => void; onAdded: () => void }) {
+  const [card, setCard] = useState<ScryfallCard | null>(null);
+  const [prints, setPrints] = useState<ScryfallCard[] | null>(null);
+  const [addFor, setAddFor] = useState<ScryfallCard | null>(null);
+
+  useEffect(() => {
+    if (!name) return;
+    let alive = true;
+    setCard(null);
+    setPrints(null);
+    setAddFor(null);
+    (async () => {
+      try {
+        const c = await getNamed(name);
+        if (!alive) return;
+        setCard(c);
+        const ps = await getPrints(c);
+        if (alive) setPrints(ps.length ? ps : [c]);
+      } catch (e) {
+        if (!alive) return;
+        errorToast(e);
+        onClose();
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [name]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!name) return null;
+  return (
+    <>
+      <Sheet open onClose={onClose} title={card?.name ?? name}>
+        <div className="small muted">
+          Choose the version to add to <b style={{ color: 'var(--text-1)' }}>{list.name}</b>
+          {prints ? ` · ${prints.length} version${prints.length === 1 ? '' : 's'}` : ''}
+        </div>
+        <VersionList prints={prints} onAdd={setAddFor} />
+      </Sheet>
+      <AddToListSheet card={addFor} defaultListId={list.id} onClose={() => setAddFor(null)} onAdded={onAdded} />
+    </>
+  );
+}
 
 function EntrySheet({ entry, onClose }: { entry: Entry | null; onClose: () => void }) {
   const lists = useStore((s) => s.lists);

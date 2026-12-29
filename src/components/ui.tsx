@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { back } from '../lib/router';
 import { getSymbols } from '../lib/scryfall';
 import { IBack, IX } from './icons';
@@ -33,23 +33,34 @@ export function Header(props: { title: ReactNode; sub?: ReactNode; backTo?: stri
 
 // ---------------- sheet ----------------
 
+// Open sheets, bottom → top. Sheets can stack (version picker → add sheet) and may close in any order,
+// so the page scroll lock is released only when the last one closes, Escape closes only the top one,
+// and each stacked sheet sits (with its dimming backdrop) above the ones below it.
+const openSheets: number[] = [];
+let sheetSeq = 0;
+
 export function Sheet(props: { open: boolean; onClose: () => void; title?: ReactNode; children: ReactNode; footer?: ReactNode }) {
-  useEffect(() => {
+  const [depth, setDepth] = useState(0);
+  // layout effect: the stack depth (z-index) is applied before the first paint, so no flash under the lower sheet
+  useLayoutEffect(() => {
     if (!props.open) return;
-    const prev = document.body.style.overflow;
+    const id = ++sheetSeq;
+    openSheets.push(id);
+    setDepth(openSheets.length - 1);
     document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && props.onClose();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && openSheets[openSheets.length - 1] === id && props.onClose();
     window.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = prev;
+      openSheets.splice(openSheets.indexOf(id), 1);
+      if (!openSheets.length) document.body.style.overflow = '';
       window.removeEventListener('keydown', onKey);
     };
   }, [props.open]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!props.open) return null;
   return (
     <>
-      <div className="sheet-backdrop" onClick={props.onClose} />
-      <div className="sheet" role="dialog" aria-modal="true">
+      <div className="sheet-backdrop" style={{ zIndex: 50 + depth * 2 }} onClick={props.onClose} />
+      <div className="sheet" role="dialog" aria-modal="true" style={{ zIndex: 51 + depth * 2 }}>
         <div className="grabber" />
         <div className="sheet-head">
           <h2>{props.title}</h2>

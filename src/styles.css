@@ -224,6 +224,13 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .suggestion:active, .suggestion.hl { background: var(--surface-2); }
 .suggestion mark { background: none; color: var(--accent); font-weight: 700; }
 .suggestion .rank { width: 20px; color: var(--text-3); font-size: 12px; text-align: right; flex: none; }
+/* Add card by name: tap the name for versions, the + for a one-tap add of the default printing */
+.suggestion-row { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
+.suggestion-row:last-child { border-bottom: 0; }
+.suggestion-row .suggestion { border-bottom: 0; flex: 1; min-width: 0; }
+.quick-btn { flex: none; width: 52px; display: grid; place-items: center; background: none; border: 0; border-left: 1px solid var(--line); color: var(--accent); }
+.quick-btn:active { background: var(--surface-3); }
+.quick-btn:disabled { opacity: 0.4; }
 .results-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 @media (min-width: 560px) { .results-grid { grid-template-columns: repeat(4, 1fr); } }
 .result { background: none; border: 0; padding: 0; text-align: left; }
