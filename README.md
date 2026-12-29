@@ -15,12 +15,14 @@ can sign in from any device.
 3. **Search a card:** tap **Search** and start typing. The 10 closest names appear instantly (typos are fine).
    Tap one to see every printing with **TCGplayer LOW / MID / MARKET** for Normal / Foil / Etched.
 4. **Add it:** tap **+** (top right, or next to a specific printing) → pick a binder or deck → quantity → **Add**.
-5. **Decks:** **Decks → +** to create one (format *Commander*), or **Import** to paste a decklist.
+5. **Decks:** **Decks → +** to create one (format *Commander*), or **↑** (import) to paste a decklist.
    Inside a deck, use the *Add card by name* box; the first legendary creature becomes the commander.
-   Open the **Check** tab for legality and the estimated **Commander bracket**.
+   Open the **Check** tab for legality and the estimated **Commander bracket**; **Hand** draws a sample hand.
 6. **Collection value:** **Collection** shows total TCG Market and TCG Low value, per binder.
+   Tap a card in a binder or deck to change its quantity, **printing** (with prices), finish, condition or language.
 7. **ManaBox:** export with **⋯ → Export** (deck text or ManaBox CSV → Copy / Download / Share).
-   Import ManaBox exports with **Import** (CSV files or pasted deck text).
+   Import ManaBox exports with **↑** on **Collection** (CSV) or **Decks** (deck text) — paste or pick the file.
+8. **Game night:** **Decks → ♥** opens a 2–4 player life counter (commander damage, poison, d20).
 
 ## Features
 
