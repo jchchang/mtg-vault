@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { deckToText, parseDecklist } from './decklist';
 import { buildNameIndex, editDistance, searchNames } from './fuzzy';
-import { computeTotals, PriceDB, priceFor } from './prices';
+import { computeTotals, formatMoney, formatPaid, PriceDB, priceFor } from './prices';
 import type { Entry } from './types';
 
 describe('parseDecklist', () => {
@@ -137,5 +137,25 @@ describe('prices', () => {
     expect(t.market).toBeCloseTo(4 * 0.31 + 1.5 + 10, 5);
     expect(t.low).toBeCloseTo(4 * 0.25 + 1.2 + 10, 5);
     expect(t.lowFallbacks).toBe(1);
+  });
+  it('keeps purchase prices per currency instead of summing EUR into USD', () => {
+    const mk = (over: Partial<Entry>): Entry => ({
+      id: '', l: '', sid: '', oid: Math.random().toString(), name: 'x', set: '', setName: '', cn: '', lang: 'en', finish: 'nonfoil', qty: 1,
+      board: 'main', cond: 'near_mint', addedAt: 0, updatedAt: 0, c: { type: '', mana: '', cmc: 0, colors: [], ci: [], rarity: 'c', tcg: 100 }, ...over,
+    });
+    const t = computeTotals([
+      mk({ price: 0.53, cur: 'EUR' }),
+      mk({ price: 0.21, cur: 'eur', qty: 3 }),
+      mk({ price: 2, cur: 'USD' }),
+      mk({ price: 1, cur: null }), // no currency → USD (ManaBox default)
+      mk({ price: 50, cur: 'USD', proxy: true }), // proxies never count
+    ], db);
+    expect(Object.keys(t.paid).sort()).toEqual(['EUR', 'USD']);
+    expect(t.paid.EUR).toBeCloseTo(1.16, 5);
+    expect(t.paid.USD).toBeCloseTo(3, 5);
+    expect(formatPaid(t.paid)).toBe('$3.00 + €1.16');
+    expect(formatPaid({ EUR: 1.16 })).toBe('€1.16');
+    expect(formatPaid({})).toBeNull();
+    expect(formatMoney(1, 'EURO')).toBe('1.00 EURO');
   });
 });

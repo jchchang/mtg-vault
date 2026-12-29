@@ -112,6 +112,26 @@ try {
   ok('collection shows total TCG Market value and TCG Low', /\$\d/.test(value) && /TCG Low \$\d/.test(lowText.replace(/\s+/g, ' ')), `${value} | ${lowText.replace(/\s+/g, ' ').slice(0, 80)}`);
   await shot(page, 'collection-value');
 
+  // switch the owned copy to another printing from the entry sheet's version picker
+  const setCn = (t) => (t.replace(/\s+/g, ' ').match(/\b[A-Z0-9]{2,6} #\S+/) || [''])[0];
+  await page.locator('.binder-row', { hasText: 'My Binder' }).click();
+  await page.waitForSelector('.entry-row', { timeout: 30000 });
+  const beforeVer = setCn(await page.locator('.entry-row .meta').first().innerText());
+  await page.locator('.entry-row').first().click();
+  await page.getByRole('button', { name: 'Change version' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.sheet .panel .list-row').length > 20, null, { timeout: 30000 });
+  const versionRows = (await page.locator('.sheet .panel .list-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+  const versionPriced = versionRows.filter((t) => /M \$\d/.test(t)).length;
+  const target = versionRows.findIndex((t) => setCn(t) && setCn(t) !== beforeVer && /M \$\d/.test(t));
+  const targetVer = setCn(versionRows[target] ?? '');
+  await shot(page, 'change-version');
+  await page.locator('.sheet .panel .list-row').nth(target).click();
+  await page.waitForSelector('text=Version changed', { timeout: 30000 });
+  await page.waitForFunction((want) => [...document.querySelectorAll('.entry-row .meta')].some((m) => m.textContent.replace(/\s+/g, ' ').includes(want)), targetVer, { timeout: 30000 });
+  const afterRows = (await page.locator('.entry-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+  ok('entry sheet lists printings with Low/Market and switches the owned copy to another version', target >= 0 && afterRows.length === 1 && afterRows[0].includes(targetVer) && /^2×/.test(afterRows[0]) && versionPriced / versionRows.length > 0.6, `${beforeVer} → ${targetVer}; ${versionPriced}/${versionRows.length} versions priced; row "${afterRows[0]}"`);
+  await shot(page, 'version-changed');
+
   // import a Commander deck (text)
   await tab(page, 'Decks');
   await page.getByRole('button', { name: 'Import deck' }).click();
@@ -153,6 +173,18 @@ try {
   ok('deck stats chart renders', await page.locator('svg.chart').count() > 0);
   await shot(page, 'deck-stats');
 
+  // sample opening hand
+  await page.locator('.tabs button', { hasText: 'Hand' }).click();
+  await page.waitForSelector('.hand img');
+  const handSize = await page.locator('.hand img').count();
+  await page.getByRole('button', { name: 'Draw', exact: true }).click();
+  const afterDraw = await page.locator('.hand img').count();
+  const handLoaded = await page
+    .waitForFunction(() => [...document.querySelectorAll('.hand img')].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 30000 })
+    .then(() => true, () => false);
+  ok('sample hand deals 7 cards, Draw adds one, card images load', handSize === 7 && afterDraw === 8 && handLoaded, `${handSize} → ${afterDraw}, images loaded: ${handLoaded}`);
+  await shot(page, 'sample-hand');
+
   // export deck text (ManaBox / Arena)
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.locator('.sheet .list-row', { hasText: 'Export' }).click();
@@ -187,6 +219,24 @@ try {
   const lines = binderCsv.trim().split('\n');
   ok('binder → ManaBox CSV round-trip keeps Scryfall IDs, conditions, languages', lines[0] === MANABOX_HEADER && lines.length === 4 && binderCsv.includes('977f1b44-166c-4faf-8a7b-d431707e90ce') && binderCsv.includes(',good,de,') && binderCsv.includes(',played,de,'), lines.slice(1).join(' | '));
   await page.getByRole('button', { name: 'Close' }).click();
+
+  // life counter: tap the lower half of a player's panel, survive a reload, back to Decks
+  await tab(page, 'Decks');
+  await page.getByRole('button', { name: 'Life counter' }).click();
+  await page.waitForSelector('text=Player 4');
+  await page.getByRole('button', { name: 'Player 3 minus one life' }).click();
+  await page.getByRole('button', { name: 'Player 3 minus one life' }).click();
+  // the toast host is also aria-live (an earlier "Imported 4 cards" toast can still be on screen)
+  const lifeTotals = () => page.$$eval('[aria-live=polite]:not(.toast-wrap)', (els) => els.map((e) => Number(e.textContent)));
+  const life1 = await lifeTotals();
+  await shot(page, 'life-counter');
+  await page.reload();
+  await page.waitForSelector('text=Player 4');
+  const life2 = await lifeTotals();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.waitForSelector('.deck-tile', { timeout: 30000 });
+  ok('life counter: 4 players at 40, taps change life and survive a reload', JSON.stringify(life1) === '[40,40,38,40]' && JSON.stringify(life2) === '[40,40,38,40]', `${JSON.stringify(life1)} → reload → ${JSON.stringify(life2)}`);
+
   ok('no uncaught errors on device 1', page.errors.length === 0, page.errors.slice(0, 3).join(' / '));
   await ctx.close();
 
@@ -199,6 +249,7 @@ try {
   await d2.page.waitForSelector('text=From ManaBox', { timeout: 30000 });
   const collText = (await d2.page.locator('.screen').innerText()).replace(/\s+/g, ' ');
   ok('second device sees binders synced from the cloud', /My Binder/.test(collText) && /From ManaBox/.test(collText), collText.slice(0, 140));
+  ok('ManaBox purchase prices keep their currency (EUR shown as €, not $)', /Paid €1\.16/.test(collText) && !/Paid \$/.test(collText), (collText.match(/Paid [^A-Z]*/) || ['no Paid'])[0]);
   await shot(d2.page, 'device2-collection');
   await tab(d2.page, 'Decks');
   await d2.page.waitForSelector('.deck-tile', { timeout: 30000 });

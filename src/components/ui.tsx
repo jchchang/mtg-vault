@@ -93,7 +93,8 @@ export function ToastHost() {
   if (!msg) return null;
   return (
     <div className="toast-wrap" role="status" aria-live="polite">
-      <div className={`toast ${msg.kind === 'error' ? 'error' : ''}`} key={msg.id}>
+      {/* tapping the toast dismisses it, so it never blocks the button underneath for long */}
+      <div className={`toast ${msg.kind === 'error' ? 'error' : ''}`} key={msg.id} onClick={() => setMsg(null)}>
         <span>{msg.text}</span>
         {msg.action ? (
           <button

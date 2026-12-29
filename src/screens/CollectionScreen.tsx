@@ -4,7 +4,7 @@ import { IBox, IChevron, IDownload, IPlus, IUpload } from '../components/icons';
 import { ExportSheet, ImportSheet, ListEditSheet } from '../components/ListSheets';
 import { Empty, Loading } from '../components/ui';
 import { listColor, useEntriesByList } from '../lib/hooks';
-import { computeTotals, formatUSD } from '../lib/prices';
+import { computeTotals, formatPaid, formatUSD } from '../lib/prices';
 import { navigate } from '../lib/router';
 import { recordHistory, useStore } from '../lib/store';
 import type { CardList, Entry } from '../lib/types';
@@ -76,7 +76,7 @@ export default function CollectionScreen() {
           {delta != null && Math.abs(delta) >= 0.01 ? (
             <span className={delta >= 0 ? 'delta-up' : 'delta-down'}>{delta >= 0 ? '▲' : '▼'} {formatUSD(Math.abs(delta))} vs last week</span>
           ) : null}
-          {total.paid ? <span>Paid {formatUSD(total.paid)}</span> : null}
+          {formatPaid(total.paid) ? <span>Paid {formatPaid(total.paid)}</span> : null}
         </div>
         {segs.length > 1 ? (
           <div style={{ marginTop: 14 }}>

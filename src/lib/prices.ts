@@ -98,11 +98,12 @@ export interface Totals {
   lowFallbacks: number;
   unpriced: number;
   proxies: number;
-  paid: number;
+  /** purchase price totals per ISO currency (ManaBox exports carry a currency per row, e.g. EUR) */
+  paid: Record<string, number>;
 }
 
 export function computeTotals(entries: Entry[], db?: PriceDB | null, opts: { boards?: string[] } = {}): Totals {
-  const t: Totals = { cards: 0, unique: 0, market: 0, low: 0, lowFallbacks: 0, unpriced: 0, proxies: 0, paid: 0 };
+  const t: Totals = { cards: 0, unique: 0, market: 0, low: 0, lowFallbacks: 0, unpriced: 0, proxies: 0, paid: {} };
   const seen = new Set<string>();
   for (const e of entries) {
     if (opts.boards && !opts.boards.includes(e.board)) continue;
@@ -112,7 +113,10 @@ export function computeTotals(entries: Entry[], db?: PriceDB | null, opts: { boa
       t.proxies += e.qty;
       continue;
     }
-    if (e.price) t.paid += e.price * e.qty;
+    if (e.price) {
+      const cur = (e.cur || 'USD').toUpperCase();
+      t.paid[cur] = (t.paid[cur] ?? 0) + e.price * e.qty;
+    }
     const p = priceFor(e.c, e.finish, db);
     const market = p.market ?? p.mid ?? p.low;
     if (market == null) {
@@ -136,4 +140,23 @@ export function formatUSD(v: number | null | undefined, opts: { compact?: boolea
     return `$${(v / 1000).toFixed(Math.abs(v) >= 100000 ? 0 : 1)}k`;
   }
   return v.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/** Formats an amount in any ISO 4217 currency; malformed codes from imported files fall back to "1.00 XYZ". */
+export function formatMoney(v: number, currency: string): string {
+  if (currency === 'USD') return formatUSD(v);
+  try {
+    return v.toLocaleString('en-US', { style: 'currency', currency });
+  } catch {
+    return `${v.toFixed(2)} ${currency}`;
+  }
+}
+
+/** "$3.00 + €1.16" — one amount per purchase currency, USD first; null when nothing has a purchase price. */
+export function formatPaid(paid: Record<string, number>): string | null {
+  const parts = Object.entries(paid)
+    .filter(([, v]) => v > 0)
+    .sort(([a], [b]) => (a === 'USD' ? -1 : b === 'USD' ? 1 : a.localeCompare(b)))
+    .map(([cur, v]) => formatMoney(v, cur));
+  return parts.length ? parts.join(' + ') : null;
 }

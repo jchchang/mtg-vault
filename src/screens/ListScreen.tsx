@@ -6,7 +6,7 @@ import { commanderEligibility } from '../lib/commander';
 import { searchNames } from '../lib/fuzzy';
 import { listColor, useDebounced, useEntriesByList, useListTotals, useNameIndex, useOwnedIndex } from '../lib/hooks';
 import { LANG_LABELS, parsePrice } from '../lib/normalize';
-import { formatUSD, priceFor } from '../lib/prices';
+import { formatPaid, formatUSD, priceFor } from '../lib/prices';
 import { navigate, useRoute } from '../lib/router';
 import { cardImage, finishesOf, getCard, getNamed, getPrints, snapFromCard } from '../lib/scryfall';
 import { primaryType } from '../lib/stats';
@@ -175,7 +175,7 @@ export default function ListScreen() {
           <div className="row small muted" style={{ marginTop: 4, flexWrap: 'wrap', gap: 12 }}>
             <span>TCG Low <b style={{ color: 'var(--text-1)' }}>{formatUSD(totals.low)}</b>{totals.lowFallbacks ? '*' : ''}</span>
             <span>{totals.unique} unique</span>
-            {totals.paid ? <span>Paid {formatUSD(totals.paid)}</span> : null}
+            {formatPaid(totals.paid) ? <span>Paid {formatPaid(totals.paid)}</span> : null}
             {totals.proxies ? <span>{totals.proxies} proxies</span> : null}
             {isDeck && missing.length ? <span className="badge missing">{missing.reduce((s, e) => s + e.qty, 0)} missing</span> : null}
           </div>
