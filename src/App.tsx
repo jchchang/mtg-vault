@@ -8,6 +8,7 @@ import CardScreen from './screens/CardScreen';
 import CollectionScreen from './screens/CollectionScreen';
 import DecksScreen from './screens/DecksScreen';
 import ListScreen from './screens/ListScreen';
+import LifeScreen from './screens/LifeScreen';
 import LoginScreen from './screens/LoginScreen';
 import ProfileScreen from './screens/ProfileScreen';
 import SearchScreen from './screens/SearchScreen';
@@ -51,6 +52,9 @@ export default function App() {
     case 'login':
       screen = <LoginScreen />;
       break;
+    case 'life':
+      screen = <LifeScreen />;
+      break;
     default:
       screen = <SearchScreen key={route.raw.startsWith('search') ? 'search' : 'home'} />;
   }
@@ -61,8 +65,8 @@ export default function App() {
   return (
     <div className="app">
       {!online ? <div className="offline-bar">Offline — changes will sync later</div> : null}
-      {!authReady && route.name !== 'search' && route.name !== 'card' ? <Loading /> : screen}
-      {route.name !== 'login' ? (
+      {!authReady && !['search', 'card', 'life'].includes(route.name) ? <Loading /> : screen}
+      {route.name !== 'login' && route.name !== 'life' ? (
         <nav className="tabbar" aria-label="Main">
           {TABS.map(({ name, label, Icon }) => (
             <a

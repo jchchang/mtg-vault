@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ICards, IPlus, ISearch, IUpload } from '../components/icons';
+import { ICards, IHeart, IPlus, ISearch, IUpload } from '../components/icons';
 import { ImportSheet, ListEditSheet } from '../components/ListSheets';
 import { ColorPips, Empty, Loading } from '../components/ui';
 import { useEntriesByList } from '../lib/hooks';
@@ -35,6 +35,7 @@ export default function DecksScreen() {
       <div className="row-between" style={{ marginTop: 'calc(var(--safe-top) + 6px)' }}>
         <div className="large-title" style={{ margin: '6px 0' }}>Decks</div>
         <div className="row" style={{ gap: 0 }}>
+          <button className="icon-btn" aria-label="Life counter" onClick={() => navigate('life')}><IHeart /></button>
           <button className="icon-btn" aria-label="Import deck" onClick={() => setImporting(true)}><IUpload /></button>
           <button className="icon-btn accent" aria-label="New deck" onClick={() => setCreating(true)}><IPlus /></button>
         </div>
