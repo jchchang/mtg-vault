@@ -1,0 +1,35 @@
+import type { SVGProps } from 'react';
+
+type P = SVGProps<SVGSVGElement>;
+const base = (p: P) => ({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true, ...p });
+
+export const ISearch = (p: P) => (<svg {...base(p)}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>);
+export const IBox = (p: P) => (<svg {...base(p)}><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z" /><path d="m3 7.5 9 4.5 9-4.5M12 12v9" /></svg>);
+export const ICards = (p: P) => (<svg {...base(p)}><rect x="7" y="3" width="12" height="16" rx="2" transform="rotate(8 13 11)" /><rect x="4" y="5" width="12" height="16" rx="2" /></svg>);
+export const IUser = (p: P) => (<svg {...base(p)}><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>);
+export const IPlus = (p: P) => (<svg {...base(p)}><path d="M12 5v14M5 12h14" /></svg>);
+export const IMinus = (p: P) => (<svg {...base(p)}><path d="M5 12h14" /></svg>);
+export const IBack = (p: P) => (<svg {...base(p)}><path d="M15 5 8 12l7 7" /></svg>);
+export const IChevron = (p: P) => (<svg {...base(p)}><path d="m9 5 7 7-7 7" /></svg>);
+export const IMore = (p: P) => (<svg {...base(p)} fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>);
+export const IX = (p: P) => (<svg {...base(p)}><path d="M6 6l12 12M18 6 6 18" /></svg>);
+export const ICheck = (p: P) => (<svg {...base(p)}><path d="m5 12.5 4.5 4.5L19 7" /></svg>);
+export const IAlert = (p: P) => (<svg {...base(p)}><path d="M12 3 2 20h20z" /><path d="M12 10v4M12 17.5v.5" /></svg>);
+export const IInfo = (p: P) => (<svg {...base(p)}><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5v.5" /></svg>);
+export const IErr = (p: P) => (<svg {...base(p)}><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6M15 9l-6 6" /></svg>);
+export const IShare = (p: P) => (<svg {...base(p)}><path d="M12 3v13M7 8l5-5 5 5" /><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" /></svg>);
+export const IDownload = (p: P) => (<svg {...base(p)}><path d="M12 3v13M7 11l5 5 5-5" /><path d="M5 21h14" /></svg>);
+export const IUpload = (p: P) => (<svg {...base(p)}><path d="M12 16V3M7 8l5-5 5 5" /><path d="M5 21h14" /></svg>);
+export const ICopy = (p: P) => (<svg {...base(p)}><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg>);
+export const ITrash = (p: P) => (<svg {...base(p)}><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>);
+export const IEdit = (p: P) => (<svg {...base(p)}><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13 7 4 4" /></svg>);
+export const IFlip = (p: P) => (<svg {...base(p)}><path d="M4 12a8 8 0 0 1 13.7-5.6L20 9" /><path d="M20 4v5h-5" /><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15" /><path d="M4 20v-5h5" /></svg>);
+export const IChart = (p: P) => (<svg {...base(p)}><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>);
+export const IShield = (p: P) => (<svg {...base(p)}><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z" /><path d="m8.5 12 2.5 2.5 4.5-5" /></svg>);
+export const IHand = (p: P) => (<svg {...base(p)}><rect x="3" y="6" width="8" height="12" rx="1.5" transform="rotate(-12 7 12)" /><rect x="8" y="5" width="8" height="12" rx="1.5" /><rect x="13" y="6" width="8" height="12" rx="1.5" transform="rotate(12 17 12)" /></svg>);
+export const IList = (p: P) => (<svg {...base(p)}><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" /></svg>);
+export const ISort = (p: P) => (<svg {...base(p)}><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4" /></svg>);
+export const IExternal = (p: P) => (<svg {...base(p)}><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>);
+export const ICloud = (p: P) => (<svg {...base(p)}><path d="M7 18h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6 9.5 4.25 4.25 0 0 0 7 18z" /></svg>);
+export const IStar = (p: P) => (<svg {...base(p)}><path d="m12 3 2.7 5.6 6.1.8-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1-4.4-4.3 6.1-.8z" /></svg>);
+export const IFilter = (p: P) => (<svg {...base(p)}><path d="M3 5h18l-7 8v6l-4 2v-8z" /></svg>);

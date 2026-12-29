@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dev-dist/
+public/data/
+playwright-report/
+test-results/
+firebase-debug.log
+*.local
+.DS_Store
+e2e/.auth/
