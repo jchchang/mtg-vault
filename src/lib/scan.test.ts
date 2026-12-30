@@ -7,6 +7,7 @@ import {
   CAMERA_HOLD_MS,
   type CameraInputs,
   cameraRuns,
+  cameraWanted,
   clampRect,
   codeDistance,
   findCollectorNumber,
@@ -317,6 +318,21 @@ describe('camera on/off around a card page opened from the Scan tab', () => {
     expect(nextCameraHold(covered, covered, false)).toBe(false);
     expect(cameraRuns(covered, false)).toBe(false);
     expect(CAMERA_HOLD_MS).toBe(60_000);
+  });
+});
+
+describe('does the camera start by itself?', () => {
+  it('opening the Scan tab follows the setting, also with a card page still open in it', () => {
+    expect(cameraWanted('away', 'showing', false, true)).toBe(true);
+    expect(cameraWanted('away', 'covered', false, true)).toBe(true);
+    expect(cameraWanted('away', 'showing', true, false)).toBe(false);
+  });
+
+  it('on the tab, and after leaving it, only Start camera and Stop camera change it', () => {
+    expect(cameraWanted('covered', 'showing', false, true)).toBe(false); // stopped, looked at a card, back
+    expect(cameraWanted('covered', 'showing', true, false)).toBe(true); // started by hand, looked at a card, back
+    expect(cameraWanted('showing', 'away', true, false)).toBe(true);
+    expect(cameraWanted('showing', 'showing', false, true)).toBe(false);
   });
 });
 

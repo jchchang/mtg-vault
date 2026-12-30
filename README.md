@@ -32,9 +32,13 @@ can sign in from any device.
    A card held in view counts once; take it away and show it again for a second copy. **Open card** off = cards only go
    on the list (faster for a stack of cards). **Auto** off = read only when you tap the round button. **Photo** reads a
    picture instead (no camera needed). On the list, **+** adds one card (with its count), or **Add all…** puts the whole
-   list in a binder, deck or list (in Normal, or the only finish a card comes in). The camera turns off
-   when you leave the tab, or after a minute on a card page; the Scanned list stays on this device until you clear it.
-   The first start downloads the reader (about 5 MB, once).
+   list in a binder, deck or list (in Normal, or the only finish a card comes in). The Scanned list stays on this device
+   until you clear it. The first start downloads the reader (about 5 MB, once).
+   *Camera permission:* the camera turns off when you leave the tab, or after a minute on a card page, but the app holds on
+   to it, so iPhone asks only once while the app stays open. Coming back with a tap resumes it; after a back swipe, tap
+   **Resume camera**. The sliders button (also **Profile → Camera (Scan)**) sets whether the camera starts when you open Scan and
+   whether it is kept ready, and shows the one iPhone setting that stops the question at every launch: iPhone doesn't
+   remember camera access for Home Screen apps by itself ([WebKit bug 327237](https://bugs.webkit.org/show_bug.cgi?id=327237)).
    *Tips:* even light, no glare (tilt foils), the card flat and filling the outline. English cards only; cards printed
    before mid-2014 have no set line, so check their printing. In tests it named 94% of camera-like photos correctly and
    never added a wrong card when unsure (it reads nothing instead); see *Scanning accuracy* below.
@@ -159,6 +163,8 @@ React 19 + TypeScript + Vite (PWA)      GitHub Pages (static hosting)
 * `src/lib/owned.ts` – "already have it" index (by card and by printing) · `src/components/Owned.tsx` – badges and panel
 * `src/lib/scan.ts` – name matching, set / collector-number parsing, camera read and on/off rules · `src/lib/ocr.ts` – Tesseract.js worker
   and image preparation · `src/lib/scanned.ts` – the Scanned list · `src/screens/ScanScreen.tsx` – camera UI
+* `src/lib/camera.ts` – keeps one camera for the whole app and pauses it instead of stopping it, so iPhone doesn't ask again;
+  the iOS rules it relies on are written there and modelled in its tests
 * `src/lib/scryfall.ts` – Scryfall client within its [rate limits](https://scryfall.com/docs/api/rate-limits) (search, named
   and collection 2 per second; after a 429 nothing is sent for 30 s)
 
@@ -170,12 +176,13 @@ Needs Node 22.18 or newer (the data build imports two of the app's TypeScript fi
 npm ci
 npm run data        # fetch daily data into public/data (prices, bracket inputs)
 npm run dev         # http://localhost:5173/mtg-vault/
-npm test            # unit tests (rules, brackets, ManaBox formats, parsers, search, prices, finishes, tabs, ownership, scanning)
+npm test            # unit tests (rules, brackets, ManaBox formats, parsers, search, prices, finishes, tabs, ownership, scanning, camera)
 npm run typecheck
 npm run build
 node e2e/full.mjs <url> <screenshot-dir>   # end-to-end check on an emulated iPhone (creates & deletes a test account)
 node e2e/update.mjs [work-dir]             # auto-update check: three builds, cold start + foreground update, offline
 node e2e/scan.mjs <url> <work-dir>         # Scan tab with Chromium's fake camera playing a card (needs ffmpeg, ImageMagick)
+node e2e/camera.mjs <url> <screenshot-dir>   # iPhone's camera rules: asked once while the app is open; camera settings
 node e2e/finishes.mjs <url> <screenshot-dir> # special finishes, pictures in the search list (no account)
 node e2e/scan-bench.mjs <url> <work-dir>   # scan accuracy on 68 real cards from 34 sets, clean and camera-like
 ```

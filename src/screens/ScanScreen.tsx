@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ICamera, IEye, IImage, IPlus, IScan, IX } from '../components/icons';
+import { CameraSettingsPanel } from '../components/CameraSettings';
+import { ICamera, IEye, IImage, IPlus, IScan, ISliders, IX } from '../components/icons';
 import { FinishBadge } from '../components/FinishBadge';
 import { OwnedBadge, useOwned } from '../components/Owned';
 import { Empty, errorToast, Header, Sheet, Spinner, Toggle, toast } from '../components/ui';
+import { camera, isAppleMobile, saveCameraSettings, useCamera, useCameraSettings, watchPicture } from '../lib/camera';
 import type { NameIndex } from '../lib/fuzzy';
 import { loadNameIndex, useLocalStorage, usePricing } from '../lib/hooks';
 import { loadOcr, onOcrStatus, readInfo, readPhoto, readTitle, snapshot, stopOcrSoon, thumbnail } from '../lib/ocr';
 import { placesSummary } from '../lib/owned';
-import { getNav, navigate, tabRootState, usePaneState, useTabRootState } from '../lib/router';
+import { getNav, navigate, setBeforeShow, tabRootState, usePaneState, useTabRootState } from '../lib/router';
 import {
   CAMERA_HOLD_MS,
   type CameraInputs,
   cameraRuns,
+  cameraWanted,
   guardStep,
   guideRect,
   type InfoRead,
@@ -29,8 +32,6 @@ import { buildEntry, useStore, writeEntries } from '../lib/store';
 import type { ScryfallCard } from '../lib/types';
 import { AddToListSheet } from './CardScreen';
 
-/** off = not started (or the tab is hidden); stopped = the camera ended by itself (another app took it) */
-type CamState = 'off' | 'starting' | 'on' | 'stopped' | 'denied' | 'nocamera' | 'unsupported';
 type OcrState = 'idle' | 'loading' | 'ready' | 'error';
 
 /** a picture that moved more than this between two checks is not read yet (mean difference, 0..255) */
@@ -39,6 +40,9 @@ const MOTION = 14;
 const EMPTY = 11;
 /** pause between automatic reads */
 const TICK_MS = 300;
+/** a camera that is on without showing a picture for this long is started anew, at most once a minute */
+const DARK_MS = 3000;
+const RESTART_MS = 60_000;
 
 function useDocVisible(): boolean {
   const [v, setV] = useState(() => document.visibilityState !== 'hidden');
@@ -72,13 +76,15 @@ export default function ScanScreen() {
   const items = useScanned();
   const owned = useOwned();
   const pricing = usePricing();
-  const [camWanted, setCamWanted] = usePaneState('camera', false);
   const [auto, setAuto] = usePaneState('auto', true);
   /** open each card's page (as from Search) as soon as it is read */
   const [openCard, setOpenCard] = usePaneState('openCard', true);
   const [addKey, setAddKey] = usePaneState<string | null>('add', null);
   const [addAllOpen, setAddAllOpen] = usePaneState('addAll', false);
-  const [cam, setCam] = useState<CamState>(() => (typeof navigator.mediaDevices?.getUserMedia === 'function' ? 'off' : 'unsupported'));
+  const { state: cam, stream } = useCamera();
+  const camSettings = useCameraSettings();
+  const autoStart = camSettings.auto === true;
+  const [settingsOpen, setSettingsOpen] = usePaneState('cameraSettings', false);
   const [ocr, setOcr] = useState<OcrState>('idle');
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState('');
@@ -87,25 +93,24 @@ export default function ScanScreen() {
   const [addCard, setAddCard] = useState<ScryfallCard | null>(null);
   const [view, setView] = useState({ w: 0, h: 0 });
   const [index, setIndex] = useState<NameIndex | null>(null);
-  const [attempt, setAttempt] = useState(0);
   const signedIn = useStore((s) => !!s.user);
 
   const boxRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
+  const restartedAt = useRef(0);
   const guardRef = useRef(NEW_GUARD);
   const busyRef = useRef(false);
   const prevThumb = useRef<Uint8Array | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // ---- camera on while the Scan screen shows, and kept on (not reading) for a while under a card opened from it ----
-  const camIn: CameraInputs = { wanted: camWanted, appVisible: docVisible, where };
-  const [camPrev, setCamPrev] = useState(camIn);
+  const [camIn, setCamIn] = useState<CameraInputs>({ wanted: autoStart, appVisible: docVisible, where });
   const [hold, setHold] = useState(false);
-  if (camPrev.wanted !== camIn.wanted || camPrev.appVisible !== camIn.appVisible || camPrev.where !== camIn.where) {
-    // decided while rendering, so opening a card doesn't stop the camera for one render and start it again
-    setCamPrev(camIn);
-    setHold(nextCameraHold(camPrev, camIn, hold));
+  if (camIn.appVisible !== docVisible || camIn.where !== where) {
+    // decided while rendering, so opening a card doesn't turn the camera off for one render and on again
+    const next = { wanted: cameraWanted(camIn.where, where, camIn.wanted, autoStart), appVisible: docVisible, where };
+    setCamIn(next);
+    setHold(nextCameraHold(camIn, next, hold));
   }
   useEffect(() => {
     if (!hold) return;
@@ -113,8 +118,18 @@ export default function ScanScreen() {
     return () => clearTimeout(t);
   }, [hold]);
   const camOn = cameraRuns(camIn, hold);
-  /** reading pauses while a sheet (Add, Add all) is open over the camera view */
-  const sheetOpen = !!addKey || addAllOpen;
+  /** reading pauses while a sheet (Add, Add all, Camera) is open over the camera view */
+  const sheetOpen = !!addKey || addAllOpen || settingsOpen;
+
+  const startCamera = () => {
+    setCamIn((c) => ({ ...c, wanted: true }));
+    if (camSettings.auto === null) saveCameraSettings({ auto: true });
+    void camera.start(); // here, in the tap: a paused camera can only resume in one
+  };
+  const stopCamera = () => {
+    setCamIn((c) => ({ ...c, wanted: false })); // (the effect below turns it off: kept or given back, as set)
+    setHold(false);
+  };
 
   // what addRead needs to know when a read finishes (it may finish after the screen changed)
   const openRef = useRef(openCard);
@@ -157,54 +172,45 @@ export default function ScanScreen() {
     };
   }, [camOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ---- camera: on only while the Scan tab is in front (see camOn) and the app is in front ----
+  // ---- camera: on while camOn; otherwise paused, so the phone doesn't ask again, or given back (see lib/camera.ts) ----
   useEffect(() => {
-    if (!camOn || cam === 'unsupported') return;
-    let cancelled = false;
-    setCam('starting');
-    (async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-        });
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        streamRef.current = stream;
-        // the camera can stop on its own (another app took it): show Start camera again
-        stream.getVideoTracks()[0]?.addEventListener('ended', () => !cancelled && setCam('stopped'));
-        const v = videoRef.current;
-        if (v) {
-          v.srcObject = stream;
-          await v.play().catch(() => undefined);
-        }
-        if (!cancelled) setCam('on');
-      } catch (e) {
-        if (cancelled) return;
-        const name = (e as DOMException)?.name;
-        setCam(name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : 'nocamera');
-      }
-    })();
-    return () => {
-      cancelled = true;
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-      if (videoRef.current) videoRef.current.srcObject = null;
-      // (guardRef is kept: the card last read may still be in front when the camera comes back, and must not count again)
-      prevThumb.current = null;
-      setCam((c) => (c === 'unsupported' ? c : 'off'));
-    };
-  }, [camOn, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (camOn) void camera.open();
+    else if (!camSettings.keep) camera.stop();
+    else if (!docVisible) void camera.background();
+    else void camera.pause();
+  }, [camOn, docVisible, camSettings.keep]);
+  useEffect(() => () => camera.stop(), []);
 
-  // ---- back on the camera view (the camera kept running under a card page): make sure the picture plays ----
+  // a paused camera only resumes directly in a tap, so it does that before the tap's navigation shows the camera view
+  const wantRef = useRef({ camIn, autoStart });
   useEffect(() => {
-    if (!visible) return;
-    prevThumb.current = null;
+    wantRef.current = { camIn, autoStart };
+  });
+  useEffect(
+    () =>
+      setBeforeShow((next) => {
+        const { camIn: from, autoStart: auto } = wantRef.current;
+        const to = tabRootState(next, 'scan');
+        if (to === 'showing' && cameraWanted(from.where, to, from.wanted, auto)) void camera.open();
+      }),
+    [],
+  );
+
+  // ---- the picture: also after the camera was paused, or kept running under a card page ----
+  useEffect(() => {
     const v = videoRef.current;
-    if (v?.srcObject && v.paused) void v.play().catch(() => undefined);
-  }, [visible]);
+    if (!v) return;
+    if (v.srcObject !== stream) v.srcObject = stream;
+    // (guardRef is kept: the card last read may still be in front when the camera comes back, and must not count again)
+    prevThumb.current = null;
+    if (!stream || cam !== 'on' || !visible) return;
+    void v.play().catch(() => undefined);
+    return watchPicture(v, DARK_MS, () => {
+      if (Date.now() - restartedAt.current < RESTART_MS) return;
+      restartedAt.current = Date.now();
+      camera.restart();
+    });
+  }, [stream, cam, visible]);
 
   // ---- size of the camera box (for the card outline) ----
   useEffect(() => {
@@ -356,7 +362,14 @@ export default function ScanScreen() {
 
   return (
     <div className="screen">
-      <Header title="Scan" />
+      <Header
+        title="Scan"
+        right={
+          <button className="icon-btn" aria-label="Camera settings" onClick={() => setSettingsOpen(true)}>
+            <ISliders />
+          </button>
+        }
+      />
       <div className={`scan-cam${live ? '' : ' off'}`} ref={boxRef} data-camera={cam} data-ocr={ocr}>
         <video ref={videoRef} playsInline muted autoPlay aria-label="Camera" />
         {guide && live ? (
@@ -385,9 +398,17 @@ export default function ScanScreen() {
             <IScan style={{ width: 44, height: 44 }} />
             {cam === 'denied' ? (
               <p>
-                Camera access is blocked. Allow the camera for this site (iPhone: <b>Settings → Safari → Camera</b>), then tap
-                Start camera — or read a photo instead.
+                The camera isn't allowed. Tap Start camera to be asked again.{' '}
+                {isAppleMobile ? (
+                  <>
+                    If iPhone doesn't ask, close the app and open it again, or allow it in <b>Settings → Apps → Safari → Camera</b>.
+                  </>
+                ) : (
+                  "If the browser doesn't ask, allow the camera in its settings for this site."
+                )}
               </p>
+            ) : cam === 'paused' ? (
+              <p>The camera is paused.</p>
             ) : cam === 'stopped' ? (
               <p>The camera stopped (another app may be using it). Tap Start camera to go on.</p>
             ) : cam === 'nocamera' ? (
@@ -402,14 +423,8 @@ export default function ScanScreen() {
             )}
             <div className="row" style={{ gap: 10, justifyContent: 'center' }}>
               {cam !== 'unsupported' && cam !== 'nocamera' ? (
-                <button
-                  className="btn primary"
-                  onClick={() => {
-                    setCamWanted(true);
-                    setAttempt((a) => a + 1);
-                  }}
-                >
-                  <ICamera /> Start camera
+                <button className="btn primary" onClick={startCamera}>
+                  <ICamera /> {cam === 'paused' ? 'Resume camera' : 'Start camera'}
                 </button>
               ) : null}
               <button className="btn" onClick={() => fileRef.current?.click()} disabled={photoBusy}>
@@ -432,7 +447,7 @@ export default function ScanScreen() {
             <button className="btn sm" onClick={() => fileRef.current?.click()} disabled={photoBusy} aria-label="Read a photo">
               {photoBusy ? <Spinner /> : <IImage />}
             </button>
-            <button className="btn sm" onClick={() => setCamWanted(false)} aria-label="Stop camera">
+            <button className="btn sm" onClick={stopCamera} aria-label="Stop camera">
               <IX />
             </button>
           </div>
@@ -511,6 +526,9 @@ export default function ScanScreen() {
 
       <AddToListSheet card={addCard} defaultQty={addItem?.qty} onClose={() => setAddKey(null)} />
       <AddAllSheet open={addAllOpen && items.length > 0} items={items} onClose={() => setAddAllOpen(false)} />
+      <Sheet open={settingsOpen} onClose={() => setSettingsOpen(false)} title="Camera">
+        <CameraSettingsPanel />
+      </Sheet>
     </div>
   );
 }

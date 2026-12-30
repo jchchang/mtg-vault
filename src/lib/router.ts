@@ -113,8 +113,21 @@ export function useTabRootState(tab: TabName): ReturnType<typeof tabRootState> {
 }
 export const getNav = () => nav;
 
+/**
+ * Called with the next state in the tap that navigates, before anything changes: for what a browser only allows
+ * directly in a tap (resuming the Scan tab's camera). Not called for the phone's own back swipe, which is no tap.
+ */
+let beforeShow: ((next: NavState) => void) | null = null;
+export function setBeforeShow(fn: (next: NavState) => void): () => void {
+  beforeShow = fn;
+  return () => {
+    if (beforeShow === fn) beforeShow = null;
+  };
+}
+
 function commit(next: NavState, mode: 'push' | 'replace') {
   if (navKey(next) === navKey(nav) && pathOf(next) === hashPath()) return;
+  beforeShow?.(next);
   saveScroll();
   const prevKey = navKey(nav);
   nav = next;
@@ -176,8 +189,10 @@ export function back(fallback = 'search') {
     target = { ...nav, stacks: { ...nav.stacks, [nav.active]: stack.slice(0, -1) } };
   }
   // when the previous history entry is exactly that state, really go back (keeps browser history tidy)
-  if ((window.history.state as { prev?: string } | null)?.prev === navKey(target)) window.history.back();
-  else commit(target, 'replace');
+  if ((window.history.state as { prev?: string } | null)?.prev === navKey(target)) {
+    beforeShow?.(target); // the screen changes later, outside the tap
+    window.history.back();
+  } else commit(target, 'replace');
 }
 
 /** Close decks/lists deleted elsewhere and move misplaced ones (see fixListRoutes). Returns the closed list ids. */

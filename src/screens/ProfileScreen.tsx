@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { CameraSettingsPanel } from '../components/CameraSettings';
 import { ICloud, IDownload, IUser } from '../components/icons';
 import { ExportSheet } from '../components/ListSheets';
 import { errorToast, toast } from '../components/ui';
@@ -163,6 +164,11 @@ export default function ProfileScreen() {
       ) : null}
 
       <PriceSettings />
+
+      <div className="section-title"><span>Camera (Scan)</span></div>
+      <div className="panel">
+        <CameraSettingsPanel />
+      </div>
 
       <div className="section-title"><span>Data</span></div>
       <div className="panel">

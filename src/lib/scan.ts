@@ -431,7 +431,7 @@ export function guardStep(g: ScanGuard, read: Pick<NameMatch, 'name' | 'score'> 
 export const CAMERA_HOLD_MS = 60_000;
 
 export interface CameraInputs {
-  /** the user started the camera and hasn't stopped it */
+  /** the camera should be on while the Scan screen shows (see cameraWanted) */
   wanted: boolean;
   /** the app is in front */
   appVisible: boolean;
@@ -449,6 +449,13 @@ export function nextCameraHold(prev: CameraInputs, next: CameraInputs, hold: boo
   if (!next.wanted || !next.appVisible || next.where !== 'covered') return false;
   return prev.where === 'showing' && prev.wanted && prev.appVisible ? true : hold;
 }
+
+/**
+ * Whether the camera should be on once the Scan screen goes from `prev` to `next`: opening the tab follows the setting
+ * "Start the camera when I open Scan" (`auto`); while it stays open, only Start camera and Stop camera change it.
+ */
+export const cameraWanted = (prev: CameraInputs['where'], next: CameraInputs['where'], wanted: boolean, auto: boolean): boolean =>
+  prev === 'away' && next !== 'away' ? auto : wanted;
 
 export const cameraRuns = (s: CameraInputs, hold: boolean): boolean => s.wanted && s.appVisible && (s.where === 'showing' || hold);
 

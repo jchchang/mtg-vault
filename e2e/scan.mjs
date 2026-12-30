@@ -74,9 +74,10 @@ try {
   const src = { w: 720, h: 1280 };
   const r = viewToSource(guideRect(view), view, src);
   const geom = `${Math.round(r.w)}x${Math.round(r.h)}+${Math.round(r.x)}+${Math.round(r.y)}`;
-  execFileSync('convert', ['-size', `${src.w}x${src.h}`, 'xc:#3b332c', '(', `${out}/sol-ring.jpg`, '-resize', `${Math.round(r.w)}x${Math.round(r.h)}!`, ')', '-geometry', geom, '-composite', '-attenuate', '0.25', '+noise', 'Gaussian', `${out}/frame-card.png`]);
-  execFileSync('convert', ['-size', `${src.w}x${src.h}`, 'xc:#3b332c', '-attenuate', '0.25', '+noise', 'Gaussian', `${out}/frame-empty.png`]);
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-loop', '1', '-t', '8', '-i', `${out}/frame-card.png`, '-loop', '1', '-t', '3', '-i', `${out}/frame-empty.png`, '-filter_complex', '[0:v][1:v]concat=n=2:v=1,fps=5,format=yuv420p', `${out}/camera.y4m`]);
+  execFileSync('convert', ['-size', `${src.w}x${src.h}`, 'xc:#3b332c', '(', `${out}/sol-ring.jpg`, '-resize', `${Math.round(r.w)}x${Math.round(r.h)}!`, ')', '-geometry', geom, '-composite', `${out}/frame-card.png`]);
+  execFileSync('convert', ['-size', `${src.w}x${src.h}`, 'xc:#3b332c', `${out}/frame-empty.png`]);
+  // camera noise, new in every frame as in a real camera: one still noisy picture in a loop could stay unreadable forever
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-loop', '1', '-t', '8', '-i', `${out}/frame-card.png`, '-loop', '1', '-t', '3', '-i', `${out}/frame-empty.png`, '-filter_complex', '[0:v][1:v]concat=n=2:v=1,fps=5,noise=alls=9:allf=t,format=yuv420p', `${out}/camera.y4m`]);
   // a phone photo of a card on a table: smaller, turned 2°, soft, JPEG
   execFileSync('convert', [`${out}/kraul.jpg`, '-resize', '60%', '-background', '#4a4038', '-rotate', '2', '-gravity', 'center', '-extent', '135%x120%', '-blur', '0x0.6', '-quality', '75', `${out}/kraul-photo.jpg`]);
 
