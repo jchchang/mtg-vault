@@ -18,10 +18,13 @@ const email = `e2e.${Date.now()}@mtgvault-test.dev`;
 const password = `T3st-${Math.random().toString(36).slice(2, 10)}!`;
 const results = [];
 let step = 0;
+let current = null; // the page under test: screenshot + navigation state if something fails
 
 function ok(name, cond, detail = '') {
   results.push({ name, pass: !!cond, detail });
   console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${detail ? `  — ${detail}` : ''}`);
+  // DEBUG_NAV=1: each tab's screens after every check
+  if (process.env.DEBUG_NAV && current) void current.evaluate(() => JSON.stringify(history.state?.nav?.stacks)).then((v) => console.log(`      nav ${v}`), () => {});
   if (!cond) throw new Error(`Assertion failed: ${name} ${detail}`);
 }
 
@@ -36,6 +39,15 @@ async function newPage() {
 }
 const shot = (page, name) => page.screenshot({ path: `${out}/${String(++step).padStart(2, '0')}-${name}.png` });
 const tab = (page, name) => page.locator('nav.tabbar a', { hasText: name }).click();
+// tabs remember the screen they were left on; tapping the tab you're on goes back to its first screen
+async function tabRoot(page, name) {
+  const root = `#/${name.toLowerCase()}`;
+  await tab(page, name);
+  if ((await page.evaluate(() => location.hash.split('?')[0])) !== root) await tab(page, name);
+  await page.waitForFunction((h) => location.hash.split('?')[0] === h, root);
+}
+// every tab's screens stay loaded (hidden): only look at what is on screen
+const onScreen = (sel) => `.pane:not([hidden]) ${sel}`;
 
 const DECK = `Commander
 1 Atraxa, Praetors' Voice
@@ -60,15 +72,16 @@ let exitCode = 0;
 try {
   // ---------- device 1 ----------
   const { ctx, page } = await newPage();
+  current = page;
   await page.goto(base);
   await page.waitForSelector('text=Find any Magic card');
   ok('app loads on iPhone viewport', true, `${page.viewportSize().width}x${page.viewportSize().height}`);
 
   // type-ahead: best 10 suggestions
-  await page.fill('input[aria-label="Search cards"]', 'atrxa praetor');
-  await page.waitForSelector('[role="option"]');
+  await page.fill('input[aria-label="Search cards"]:visible', 'atrxa praetor');
+  await page.waitForSelector('[role="option"]:visible');
   await page.waitForTimeout(400);
-  const sugg = await page.$$eval('[role="option"]', (els) => els.map((e) => e.textContent.replace(/^\d+/, '').trim()));
+  const sugg = await page.$$eval(onScreen('[role="option"]'), (els) => els.map((e) => e.querySelector('.grow')?.textContent.trim() ?? e.textContent.replace(/^\d+/, '').trim()));
   ok('type-ahead returns ≤10 suggestions, best match first despite typos', sugg.length >= 1 && sugg.length <= 10 && sugg[0] === "Atraxa, Praetors' Voice", JSON.stringify(sugg.slice(0, 3)));
   await shot(page, 'typeahead');
 
@@ -80,18 +93,19 @@ try {
   await page.fill('input[type=password]', password);
   await shot(page, 'signup');
   await page.locator('form button[type=submit]').click();
-  await page.waitForSelector('text=My Binder', { timeout: 30000 });
+  await page.waitForSelector('.binder-row:visible >> text=My Binder', { timeout: 30000 });
   ok('account created and starter binder synced from Firestore', true, email);
   await shot(page, 'collection-empty');
 
   // search → card → versions with TCG prices → add to binder
   await tab(page, 'Search');
-  await page.fill('input[aria-label="Search cards"]', 'sol ring');
-  await page.waitForSelector('[role="option"]');
-  await page.locator('[role="option"]').first().click();
+  // the Search tab still has the earlier text: wait for the suggestions of the new text before tapping
+  await page.fill('input[aria-label="Search cards"]:visible', 'sol ring');
+  await page.waitForFunction(() => /^1\s*Sol Ring/.test(document.querySelector('.pane:not([hidden]) [role="option"]')?.textContent.trim() || ''), null, { timeout: 30000 });
+  await page.locator('[role="option"]:visible').first().click();
   await page.waitForSelector('.print', { timeout: 30000 });
   await page.waitForFunction(() => document.querySelectorAll('.print').length > 20, null, { timeout: 30000 });
-  const printTexts = (await page.locator('.print').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+  const printTexts = (await page.locator('.print:visible').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
   const prints = printTexts.length;
   const priced = printTexts.filter((t) => /LOW \$\d/.test(t) && /MARKET \$\d/.test(t) || /LOW .*\$\d.*MARKET .*\$\d/.test(t));
   ok('card page lists printings with TCGplayer LOW / MID / MARKET', prints > 20 && priced.length / prints > 0.6, `${prints} printings, ${priced.length} priced; e.g. "${priced[0]}"`);
@@ -103,22 +117,41 @@ try {
   await page.locator('.sheet button.primary', { hasText: 'Add 2 to My Binder' }).click();
   await page.waitForSelector('text=Added 2× Sol Ring to My Binder');
   ok('added 2× Sol Ring to binder', true);
+  await page.waitForFunction(() => /You own 2/.test(document.querySelector('.pane:not([hidden]) [data-testid=owned]')?.textContent || ''), null, { timeout: 30000 });
+  const ownedCard = (await page.locator('[data-testid=owned]:visible').innerText()).replace(/\s+/g, ' ');
+  await shot(page, 'card-owned');
+  ok('card page shows what you already have (copies owned, where, this printing)', /You own 2/.test(ownedCard) && /My Binder · 2/.test(ownedCard) && /this printing: 2/.test(ownedCard), ownedCard);
+  await page.getByRole('button', { name: 'Back' }).click();
+  const keptQuery = await page.inputValue('input[aria-label="Search cards"]:visible');
+  await page.click('input[aria-label="Search cards"]:visible');
+  await page.waitForSelector('[role="option"]:visible');
+  const ownedSugg = (await page.locator('[role="option"]:visible').first().innerText()).replace(/\s+/g, ' ');
+  ok('Back keeps the search text; suggestions mark cards you own', keptQuery === 'sol ring' && /Sol Ring/.test(ownedSugg) && /Own 2/.test(ownedSugg), `"${keptQuery}" · ${ownedSugg}`);
 
   // collection totals
   await tab(page, 'Collection');
   await page.waitForSelector('[data-testid=collection-value]');
   await page.waitForFunction(() => /\$[1-9]/.test(document.querySelector('[data-testid=collection-value]')?.textContent || ''), null, { timeout: 30000 });
   const value = await page.textContent('[data-testid=collection-value]');
-  const lowText = await page.locator('.panel').first().innerText();
+  const lowText = await page.locator('.panel:visible').first().innerText();
   ok('collection shows total TCG Market value and TCG Low', /\$\d/.test(value) && /TCGplayer Low \$\d/.test(lowText.replace(/\s+/g, ' ')), `${value} | ${lowText.replace(/\s+/g, ' ').slice(0, 80)}`);
   await shot(page, 'collection-value');
 
   // switch the owned copy to another printing from the entry sheet's version picker
   const setCn = (t) => (t.replace(/\s+/g, ' ').match(/\b[A-Z0-9]{2,6} #\S+/) || [''])[0];
-  await page.locator('.binder-row', { hasText: 'My Binder' }).click();
-  await page.waitForSelector('.entry-row', { timeout: 30000 });
-  const beforeVer = setCn(await page.locator('.entry-row .meta').first().innerText());
-  await page.locator('.entry-row').first().click();
+  await page.locator('.binder-row:visible', { hasText: 'My Binder' }).click();
+  await page.waitForSelector('.entry-row:visible', { timeout: 30000 });
+  const beforeVer = setCn(await page.locator('.entry-row:visible .meta').first().innerText());
+  const row = await page.locator('.entry-row:visible').first().evaluate((r) => ({ split: r.classList.contains('split'), mana: !!r.querySelector('.mana'), view: !!r.querySelector('[aria-label="View Sol Ring"]'), edit: !!r.querySelector('[aria-label="Edit Sol Ring"]') }));
+  await shot(page, 'binder-row-icons');
+  await page.getByRole('button', { name: 'View Sol Ring' }).click();
+  await page.waitForSelector('.header h1 >> text=Sol Ring', { timeout: 30000 });
+  const viewHash = await page.evaluate(() => location.hash);
+  const viewTab = (await page.locator('nav.tabbar a.active').innerText()).trim();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.waitForSelector('.header h1 >> text=My Binder');
+  ok('binder rows: mana cost replaced by 👁 View (opens the card page in Collection; Back returns) and ✏️ Edit', row.split && !row.mana && row.view && row.edit && /^#\/card\//.test(viewHash) && viewTab === 'Collection', JSON.stringify({ ...row, viewHash, viewTab }));
+  await page.getByRole('button', { name: 'Edit Sol Ring' }).click();
   await page.getByRole('button', { name: 'Change version' }).click();
   await page.waitForFunction(() => document.querySelectorAll('.sheet .panel .list-row').length > 20, null, { timeout: 30000 });
   const versionRows = (await page.locator('.sheet .panel .list-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
@@ -128,16 +161,16 @@ try {
   await shot(page, 'change-version');
   await page.locator('.sheet .panel .list-row').nth(target).click();
   await page.waitForSelector('text=Version changed', { timeout: 30000 });
-  await page.waitForFunction((want) => [...document.querySelectorAll('.entry-row .meta')].some((m) => m.textContent.replace(/\s+/g, ' ').includes(want)), targetVer, { timeout: 30000 });
-  const afterRows = (await page.locator('.entry-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+  await page.waitForFunction((want) => [...document.querySelectorAll('.pane:not([hidden]) .entry-row .meta')].some((m) => m.textContent.replace(/\s+/g, ' ').includes(want)), targetVer, { timeout: 30000 });
+  const afterRows = (await page.locator('.entry-row:visible').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
   ok('entry sheet lists printings with Low/Market and switches the owned copy to another version', target >= 0 && afterRows.length === 1 && afterRows[0].includes(targetVer) && /^2×/.test(afterRows[0]) && versionPriced / versionRows.length > 0.6, `${beforeVer} → ${targetVer}; ${versionPriced}/${versionRows.length} versions priced; row "${afterRows[0]}"`);
   await shot(page, 'version-changed');
 
   // Add card by name inside the binder → choose the exact version from the same list (with prices) as the card page
-  await page.fill('input[aria-label="Add card by name"]', 'lightning bolt');
-  await page.waitForSelector('.dropdown .suggestion-row');
+  await page.fill('input[aria-label="Add card by name"]:visible', 'lightning bolt');
+  await page.waitForSelector('.dropdown:visible .suggestion-row');
   await shot(page, 'quick-add-dropdown');
-  await page.locator('.dropdown .suggestion', { hasText: 'Lightning Bolt' }).first().click();
+  await page.locator('.dropdown:visible .suggestion', { hasText: 'Lightning Bolt' }).first().click();
   await page.waitForFunction(() => document.querySelectorAll('.sheet .print').length > 20, null, { timeout: 30000 });
   const pickRows = (await page.locator('.sheet .print').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
   const pickPriced = pickRows.filter((t) => /LOW .*\$\d.*MARKET .*\$\d/.test(t)).length;
@@ -145,24 +178,25 @@ try {
     .waitForFunction(() => { const i = document.querySelector('.sheet .print img'); return !!i && i.complete && i.naturalWidth > 0; }, null, { timeout: 30000 })
     .then(() => true, () => false);
   await shot(page, 'picker-versions');
-  // every store's price + a link to its page for this exact printing (Magic 2010 #146)
-  await page.getByRole('button', { name: 'Prices and buy links for Magic 2010 #146', exact: true }).click();
+  // every store's price + a link to its page for this exact printing (Magic 2010 #146) — links only, no buying
+  await page.getByRole('button', { name: 'Prices and links for Magic 2010 #146', exact: true }).click();
   const store = page.locator('.sheet').last().locator('[data-testid=store-prices]');
   await store.waitFor();
-  await page.waitForFunction(() => /cardkingdom\.com\/mtg\//.test([...document.querySelectorAll('.sheet')].pop()?.querySelector('a[aria-label="Buy on Card Kingdom"]')?.href || ''), null, { timeout: 30000 });
-  const hrefs = Object.fromEntries(
-    await Promise.all(['Buy on TCGplayer', 'Buy on Card Kingdom', 'Buy on Cardmarket', 'See price on MTGGoldfish', 'See price on Dragon Shield'].map(async (n) => [n, await store.getByRole('link', { name: n, exact: true }).getAttribute('href')])),
-  );
+  await page.waitForFunction(() => /cardkingdom\.com\/mtg\//.test([...document.querySelectorAll('.sheet')].pop()?.querySelector('a[aria-label="Open on Card Kingdom"]')?.href || ''), null, { timeout: 30000 });
+  const sites = ['TCGplayer', 'Card Kingdom', 'Cardmarket', 'MTGGoldfish', 'Dragon Shield', 'Scryfall'];
+  const hrefs = Object.fromEntries(await Promise.all(sites.map(async (n) => [n, await store.getByRole('link', { name: `Open on ${n}`, exact: true }).getAttribute('href')])));
   const storeText = (await store.innerText()).replace(/\s+/g, ' ');
   await shot(page, 'store-prices');
   ok(
-    'each printing has every store price and a buy link to that exact printing',
-    hrefs['Buy on TCGplayer'] === 'https://www.tcgplayer.com/product/32656?Printing=Normal' &&
-      hrefs['Buy on Card Kingdom'] === 'https://www.cardkingdom.com/mtg/2010-core-set/lightning-bolt' &&
-      hrefs['Buy on Cardmarket'] === 'https://www.cardmarket.com/en/Magic/Products?idProduct=21192' &&
-      hrefs['See price on MTGGoldfish'] === 'https://www.mtggoldfish.com/price/Magic+2010/Lightning+Bolt' &&
-      hrefs['See price on Dragon Shield'] === 'https://mtg.dragonshield.com/card/m10_146_LightningBolt' &&
-      /Card Kingdom Retail \$\d/i.test(storeText) && /Cardmarket Trend \$\d/i.test(storeText) && /Market \$\d/i.test(storeText),
+    'each printing: every store price, plus Open links (no Buy) to that exact printing incl. Scryfall',
+    hrefs['TCGplayer'] === 'https://www.tcgplayer.com/product/32656?Printing=Normal' &&
+      hrefs['Card Kingdom'] === 'https://www.cardkingdom.com/mtg/2010-core-set/lightning-bolt' &&
+      hrefs['Cardmarket'] === 'https://www.cardmarket.com/en/Magic/Products?idProduct=21192' &&
+      hrefs['MTGGoldfish'] === 'https://www.mtggoldfish.com/price/Magic+2010/Lightning+Bolt' &&
+      hrefs['Dragon Shield'] === 'https://mtg.dragonshield.com/card/m10_146_LightningBolt' &&
+      hrefs['Scryfall'] === 'https://scryfall.com/card/m10/146' &&
+      /Card Kingdom Retail \$\d/i.test(storeText) && /Cardmarket Trend \$\d/i.test(storeText) && /Market \$\d/i.test(storeText) &&
+      !/\bBuy\b|cart/i.test(storeText),
     `${storeText.slice(0, 150)} | ${JSON.stringify(hrefs)}`,
   );
   await page.locator('.sheet').last().getByRole('button', { name: 'Close' }).click();
@@ -175,7 +209,7 @@ try {
   await shot(page, 'picker-add-sheet');
   await page.locator('.sheet button.primary', { hasText: 'Add 1 to My Binder' }).click();
   await page.waitForSelector('text=Added 1× Lightning Bolt to My Binder');
-  await page.waitForFunction(() => [...document.querySelectorAll('.entry-row')].some((r) => r.textContent.includes('Lightning Bolt') && r.textContent.includes('M10 #146')), null, { timeout: 30000 });
+  await page.waitForFunction(() => [...document.querySelectorAll('.pane:not([hidden]) .entry-row')].some((r) => r.textContent.includes('Lightning Bolt') && r.textContent.includes('M10 #146')), null, { timeout: 30000 });
   const sheetsLeft = await page.locator('.sheet').count();
   const scrollLocked = await page.evaluate(() => document.body.style.overflow === 'hidden');
   ok(
@@ -199,10 +233,12 @@ try {
   ok('deck text imported (commander section recognised, 100 cards)', true);
   await page.waitForFunction(() => /Battlecruiser/.test(document.querySelector('[data-testid=bracket-pill]')?.textContent || ''), null, { timeout: 30000 });
   ok('deck header shows the live bracket (2 Battlecruiser)', (await page.textContent('[data-testid=bracket-pill]')).replace(/\s+/g, '') === '2Battlecruiser');
+  const deckMana = await page.locator('.entry-row:visible .mana').count();
+  ok('deck rows keep the mana cost', deckMana > 0, `${deckMana} rows with mana cost`);
   await shot(page, 'deck-cards');
 
   // legality + bracket
-  await page.locator('.tabs button', { hasText: 'Check' }).click();
+  await page.locator('.tabs button:visible', { hasText: 'Check' }).click();
   await page.waitForSelector('text=Legal Commander deck', { timeout: 60000 });
   const b1 = await page.textContent('.bracket-num');
   const b1name = await page.locator('.bracket-num + .grow .bold').textContent();
@@ -210,8 +246,8 @@ try {
   await shot(page, 'deck-check-legal');
 
   // add a Game Changer via quick add → 101 cards + Bracket 3
-  await page.locator('.tabs button', { hasText: 'Cards' }).click();
-  await page.fill('input[aria-label="Add card by name"]', 'demonic tutor');
+  await page.locator('.tabs button:visible', { hasText: 'Cards' }).click();
+  await page.fill('input[aria-label="Add card by name"]:visible', 'demonic tutor');
   await page.getByRole('button', { name: 'Quick add Demonic Tutor', exact: true }).click(); // one-tap path, default printing
   await page.waitForSelector('text=Added Demonic Tutor');
   const addToast = (await page.locator('.toast').innerText()).replace(/\s+/g, ' ');
@@ -219,22 +255,48 @@ try {
   ok('adding a Game Changer explains the bracket change and updates the header', /Game Changer \(Tutor\) → Bracket 3 Clash \(was 2\)/.test(addToast), addToast);
   await shot(page, 'bracket-toast');
   // return key → versions of the best match, with a warning before adding Permanent Fast Mana
-  await page.fill('input[aria-label="Add card by name"]', 'mana vault');
-  await page.waitForSelector('.dropdown .suggestion-row');
-  await page.press('input[aria-label="Add card by name"]', 'Enter');
+  await page.fill('input[aria-label="Add card by name"]:visible', 'mana vault');
+  await page.waitForFunction(() => /^Mana Vault/.test(document.querySelector('.pane:not([hidden]) .dropdown .suggestion-row')?.textContent.trim() || ''), null, { timeout: 30000 });
+  await page.press('input[aria-label="Add card by name"]:visible', 'Enter');
   await page.waitForSelector('[data-testid=bracket-impact]', { timeout: 30000 });
   const warn = (await page.textContent('[data-testid=bracket-impact]')).replace(/\s+/g, ' ');
   const pickerTitle = await page.locator('.sheet .sheet-head h2').first().innerText();
+  await page.waitForSelector('.sheet [data-testid=owned]', { timeout: 30000 });
+  const vaultOwned = (await page.locator('.sheet [data-testid=owned]').first().innerText()).replace(/\s+/g, ' ');
   await shot(page, 'bracket-warning');
-  ok('return key opens the versions; restricted cards warn before adding', pickerTitle === 'Mana Vault' && /Game Changer \(Permanent Fast Mana\) → Bracket 4 High-Power \(was 3\)/.test(warn), `${pickerTitle}: ${warn}`);
+  ok(
+    'return key opens the versions; restricted cards warn before adding; a card you don’t have says so',
+    pickerTitle === 'Mana Vault' && /Game Changer \(Permanent Fast Mana\) → Bracket 4 High-Power \(was 3\)/.test(warn) && /Not in your collection, decks or lists yet/.test(vaultOwned),
+    `${pickerTitle}: ${warn} | ${vaultOwned}`,
+  );
+  // an open sheet covers the tab bar (like iOS), so it can't be left by switching tabs — but it survives an app reload
+  const tabBarCovered = await page.evaluate(() => {
+    const a = document.querySelector('nav.tabbar a');
+    const r = a.getBoundingClientRect();
+    return !a.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  });
+  await page.reload();
+  await page.waitForSelector('[data-testid=bracket-impact]', { timeout: 30000 });
+  const pickerAgain = await page.locator('.sheet .sheet-head h2').first().innerText();
+  ok('an open version picker covers the tab bar and is still open after an app reload', tabBarCovered && pickerAgain === 'Mana Vault', `tab bar covered: ${tabBarCovered}; after reload: ${pickerAgain}`);
   await page.locator('.sheet').last().getByRole('button', { name: 'Close' }).click();
-  await page.fill('input[aria-label="Add card by name"]', '');
-  // deck menu: send the missing cards to a TCGplayer cart
+  // before adding: what you own, and what this deck already has
+  await page.fill('input[aria-label="Add card by name"]:visible', 'sol ring');
+  await page.waitForFunction(() => /^Sol Ring/.test(document.querySelector('.pane:not([hidden]) .dropdown .suggestion-row')?.textContent.trim() || ''), null, { timeout: 30000 });
+  const solSugg = (await page.locator('.dropdown:visible .suggestion-row').first().innerText()).replace(/\s+/g, ' ');
+  await page.press('input[aria-label="Add card by name"]:visible', 'Enter');
+  await page.waitForSelector('.sheet [data-testid=owned-target]', { timeout: 30000 });
+  const solOwned = (await page.locator('.sheet [data-testid=owned]').first().innerText()).replace(/\s+/g, ' ');
+  await shot(page, 'owned-picker');
+  ok('suggestions and the version picker show copies owned and how many this deck already has', /Own 2/.test(solSugg) && /You own 2/.test(solOwned) && /E2E Atraxa already has 1/.test(solOwned), `${solSugg} | ${solOwned}`);
+  await page.locator('.sheet').last().getByRole('button', { name: 'Close' }).click();
+  await page.fill('input[aria-label="Add card by name"]:visible', '');
+  // links only: nothing to buy in the deck menu
   await page.getByRole('button', { name: 'More actions' }).click();
-  const massHref = await page.locator('.sheet a.list-row', { hasText: 'missing cards on TCGplayer' }).getAttribute('href');
-  ok('deck menu sends missing cards to a TCGplayer cart (Mass Entry)', massHref.startsWith('https://www.tcgplayer.com/massentry?productline=Magic&c=') && decodeURIComponent(massHref).includes("1 Atraxa, Praetors' Voice") && decodeURIComponent(massHref).includes('1 Demonic Tutor'), massHref.slice(0, 120));
+  const menuText = (await page.locator('.sheet').last().innerText()).replace(/\s+/g, ' ');
+  ok('no buy or cart options in the deck menu', !/\bbuy\b|cart/i.test(menuText), menuText.slice(0, 160));
   await page.locator('.sheet').last().getByRole('button', { name: 'Close' }).click();
-  await page.locator('.tabs button', { hasText: 'Check' }).click();
+  await page.locator('.tabs button:visible', { hasText: 'Check' }).click();
   await page.waitForSelector('text=1 problem found', { timeout: 60000 });
   const issues = await page.locator('.issue.error').allInnerTexts();
   await page.waitForFunction(() => document.querySelector('.bracket-num')?.textContent?.trim() === '3', null, { timeout: 30000 });
@@ -243,13 +305,13 @@ try {
   await shot(page, 'deck-check-bracket3');
 
   // stats tab renders
-  await page.locator('.tabs button', { hasText: 'Stats' }).click();
+  await page.locator('.tabs button:visible', { hasText: 'Stats' }).click();
   await page.waitForSelector('svg.chart');
   ok('deck stats chart renders', await page.locator('svg.chart').count() > 0);
   await shot(page, 'deck-stats');
 
   // sample opening hand
-  await page.locator('.tabs button', { hasText: 'Hand' }).click();
+  await page.locator('.tabs button:visible', { hasText: 'Hand' }).click();
   await page.waitForSelector('.hand img');
   const handSize = await page.locator('.hand img').count();
   await page.getByRole('button', { name: 'Draw', exact: true }).click();
@@ -271,11 +333,13 @@ try {
   ok('ManaBox CSV export has the exact ManaBox header', deckCsv.split('\n')[0] === MANABOX_HEADER);
   await page.getByRole('button', { name: 'Close' }).click();
 
-  // import a ManaBox CSV into a new binder
+  // import a ManaBox CSV into a new binder (Collection still shows My Binder: tap the tab again for its first screen)
   await tab(page, 'Collection');
+  await page.waitForSelector('.header h1 >> text=My Binder');
+  await tabRoot(page, 'Collection');
   await page.getByRole('button', { name: 'Import CSV' }).click();
   await page.fill('textarea[aria-label="Paste list"]', MANABOX_CSV);
-  await page.waitForSelector('text=ManaBox CSV');
+  await page.waitForSelector('.sheet >> text=ManaBox CSV');
   await page.locator('.sheet .pill', { hasText: 'New binder' }).click();
   await page.fill('input[aria-label="Name for the new list"]', 'From ManaBox');
   await page.locator('.sheet button.primary').click();
@@ -283,7 +347,7 @@ try {
   await page.locator('.sheet button.primary', { hasText: 'Import 4 cards' }).click();
   await page.waitForSelector('.header h1 >> text=From ManaBox', { timeout: 30000 });
   await page.waitForSelector('.header .sub >> text=4 cards', { timeout: 30000 });
-  const rows = await page.locator('.entry-row').allInnerTexts();
+  const rows = await page.locator('.entry-row:visible').allInnerTexts();
   ok('ManaBox CSV imported with condition & language preserved', rows.length === 3 && rows.some((r) => /DE/.test(r) && /GD/.test(r)) && rows.some((r) => /PL/.test(r)), rows.map((r) => r.replace(/\s+/g, ' ')).join(' / '));
   await shot(page, 'imported-binder');
 
@@ -296,7 +360,7 @@ try {
   await page.getByRole('button', { name: 'Close' }).click();
 
   // life counter: tap the lower half of a player's panel, survive a reload, back to Decks
-  await tab(page, 'Decks');
+  await tabRoot(page, 'Decks');
   await page.getByRole('button', { name: 'Life counter' }).click();
   await page.waitForSelector('text=Player 4');
   await page.getByRole('button', { name: 'Player 3 minus one life' }).click();
@@ -312,40 +376,81 @@ try {
   await page.waitForSelector('.deck-tile', { timeout: 30000 });
   ok('life counter: 4 players at 40, taps change life and survive a reload', JSON.stringify(life1) === '[40,40,38,40]' && JSON.stringify(life2) === '[40,40,38,40]', `${JSON.stringify(life1)} → reload → ${JSON.stringify(life2)}`);
 
+  // ---------- each tab keeps its screen; a setting changed on another tab updates it in place ----------
+  await page.locator('.deck-tile', { hasText: 'E2E Atraxa' }).click();
+  await page.waitForSelector('.header h1 >> text=E2E Atraxa', { timeout: 30000 });
+  await page.locator('.tabs button:visible', { hasText: 'Stats' }).click();
+  await page.waitForSelector(onScreen('svg.chart'));
+  await page.evaluate(() => window.scrollTo(0, 420));
+  await page.waitForTimeout(300);
+  const y1 = await page.evaluate(() => window.scrollY);
+  const valueBefore = (await page.locator('[data-testid=list-value]:visible').innerText()).trim();
+
   // reference price settings (like ManaBox): Card Kingdom in NT$
   await tab(page, 'Profile');
   const version = (await page.textContent('[data-testid=app-version]')).trim();
-  ok('Profile → About shows the app version', /^Version [0-9a-z.-]{3,} · built /.test(version), version);
+  ok('Profile → About shows the app version', /^Version [0-9a-z.-]{3,}( · .+)?$/.test(version), version);
   await page.locator('[data-testid=price-settings] .field', { hasText: 'Main price' }).getByRole('button', { name: 'Card Kingdom', exact: true }).click();
   await page.locator('[data-testid=price-settings] .field', { hasText: 'Currency' }).getByRole('button', { name: 'NT$', exact: true }).click();
   // the change must reach the server before this "device" goes away (Firestore only resends it when the app is open again)
   await page.waitForSelector('[data-testid=settings-sync] >> text=Saved to your account', { timeout: 30000 });
   ok('price settings confirmed saved to the account', true, (await page.textContent('[data-testid=settings-sync]')).trim());
   await shot(page, 'price-settings');
-  await tab(page, 'Collection');
+  await tab(page, 'Decks');
+  await page.waitForFunction(() => /NT\$[1-9]/.test(document.querySelector('.pane:not([hidden]) [data-testid=list-value]')?.textContent || ''), null, { timeout: 30000 });
+  await page.waitForTimeout(500);
+  const kept = await page.evaluate(() => {
+    const pane = document.querySelector('.pane:not([hidden])');
+    return {
+      y: window.scrollY,
+      head: pane?.querySelector('.header h1 > span')?.textContent.trim(),
+      section: pane?.querySelector('.tabs button.active')?.textContent.trim(),
+      label: [...(pane?.querySelectorAll('.small.muted') ?? [])].map((e) => e.textContent).find((t) => t.startsWith('Value (')),
+      mostValuable: [...(pane?.querySelectorAll('h3') ?? [])].map((h) => h.textContent).find((t) => t.startsWith('Most valuable')),
+    };
+  });
+  const valueAfter = (await page.locator('[data-testid=list-value]:visible').innerText()).trim();
+  await shot(page, 'deck-kept-repriced');
+  ok(
+    'back on Decks: same deck, same Stats section and scroll position — prices now Card Kingdom in NT$',
+    kept.head === 'E2E Atraxa' && kept.section === 'Stats' && Math.abs(kept.y - y1) <= 4 && kept.label === 'Value (Card Kingdom)' && /Card Kingdom/.test(kept.mostValuable) && /^\$/.test(valueBefore) && /^NT\$[1-9]/.test(valueAfter),
+    JSON.stringify({ y1, ...kept, valueBefore, valueAfter }),
+  );
+  // the same after an app reload (e.g. the automatic update)
+  await page.reload();
+  await page.waitForSelector('.header h1 >> text=E2E Atraxa', { timeout: 30000 });
+  await page.waitForSelector(onScreen('svg.chart'), { timeout: 30000 });
+  await page.waitForFunction((y) => Math.abs(window.scrollY - y) <= 4, y1, { timeout: 8000 }).catch(() => {});
+  const reloaded = await page.evaluate(() => ({ y: window.scrollY, hash: location.hash, section: document.querySelector('.pane:not([hidden]) .tabs button.active')?.textContent.trim() }));
+  ok('after an app reload: same deck, section and scroll position', reloaded.section === 'Stats' && Math.abs(reloaded.y - y1) <= 4 && /^#\/list\//.test(reloaded.hash), JSON.stringify({ y1, ...reloaded }));
+
+  await tabRoot(page, 'Collection');
   // "…" while Card Kingdom prices load, then the real (non-zero) total
   await page.waitForFunction(() => /NT\$[1-9]/.test(document.querySelector('[data-testid=collection-value]')?.textContent || ''), null, { timeout: 30000 });
-  const ckPanel = (await page.locator('.panel').first().innerText()).replace(/\s+/g, ' ');
+  const ckPanel = (await page.locator('.panel:visible').first().innerText()).replace(/\s+/g, ' ');
   ok(
     'main price Card Kingdom + NT$ applies to the collection (cards Card Kingdom doesn\'t sell are listed)',
     /Collection value · Card Kingdom NT\$[1-9][\d,]*/.test(ckPanel) && /TCGplayer Low NT\$[1-9][\d,]*/.test(ckPanel) && /2 cards with no Card Kingdom price \(counted as 0\)/.test(ckPanel),
     ckPanel.slice(0, 200),
   );
   await shot(page, 'collection-ck-twd');
+  const asOf = (await page.locator('[data-testid=prices-asof]:visible').innerText()).trim();
+  ok('Collection shows when the prices were published (and they are fresh)', /^Prices as of /.test(asOf) && !/not refreshed/.test(asOf), asOf);
 
   ok('no uncaught errors on device 1', page.errors.length === 0, page.errors.slice(0, 3).join(' / '));
   await ctx.close();
 
   // ---------- device 2: fresh browser, same account ----------
   const d2 = await newPage();
+  current = d2.page;
   await d2.page.goto(`${base}#/login`);
   await d2.page.fill('input[type=email]', email);
   await d2.page.fill('input[type=password]', password);
   await d2.page.locator('form button[type=submit]').click();
-  await d2.page.waitForSelector('text=From ManaBox', { timeout: 30000 });
+  await d2.page.waitForSelector('.binder-row:visible >> text=From ManaBox', { timeout: 30000 });
   // settings arrive with the account (user doc); Card Kingdom prices load on demand
   await d2.page.waitForFunction(() => /NT\$[1-9]/.test(document.querySelector('[data-testid=collection-value]')?.textContent || ''), null, { timeout: 30000 }).catch(() => {});
-  const collText = (await d2.page.locator('.screen').innerText()).replace(/\s+/g, ' ');
+  const collText = (await d2.page.locator('.screen:visible').innerText()).replace(/\s+/g, ' ');
   ok('second device sees binders synced from the cloud', /My Binder/.test(collText) && /From ManaBox/.test(collText), collText.slice(0, 140));
   ok('price settings sync to the second device (Card Kingdom, NT$)', /Collection value · Card Kingdom NT\$[1-9]/.test(collText), collText.slice(0, 80));
   ok('ManaBox purchase prices keep their currency (EUR shown as €, not $)', /Paid €1\.16/.test(collText) && !/Paid \$/.test(collText), (collText.match(/Paid [^A-Z]*/) || ['no Paid'])[0]);
@@ -386,6 +491,11 @@ try {
 } catch (e) {
   exitCode = 1;
   console.error('E2E FAILED:', e.message);
+  if (current) {
+    await current.screenshot({ path: `${out}/zz-failure.png` }).catch(() => {});
+    console.error('  at', await current.evaluate(() => location.hash).catch(() => '?'), '| errors:', current.errors.slice(0, 3).join(' / '));
+    console.error('  nav', await current.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('mtgvault:nav') || '{}').nav)).catch(() => '?'));
+  }
 } finally {
   // delete the throw-away auth account
   if (API_KEY) {

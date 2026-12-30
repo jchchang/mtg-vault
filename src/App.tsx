@@ -1,30 +1,83 @@
-import { useEffect } from 'react';
+import { type ComponentType, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { IBox, ICards, ISearch, IUser } from './components/icons';
-import { Loading, ToastHost } from './components/ui';
+import { Loading, toast, ToastHost } from './components/ui';
 import { loadNameIndex, useOnline } from './lib/hooks';
-import { navigate, useRoute } from './lib/router';
-import { startAuth, startDataLoad, useStore } from './lib/store';
+import {
+  PaneContext,
+  paneKey,
+  parseRoute,
+  restoreScroll,
+  type Route,
+  RouteContext,
+  selectTab,
+  setListTabResolver,
+  syncListRoutes,
+  TAB_NAMES,
+  type TabName,
+  useNav,
+  visiblePaneKey,
+} from './lib/router';
+import { startAuth, startDataLoad, store, useStore } from './lib/store';
 import CardScreen from './screens/CardScreen';
 import CollectionScreen from './screens/CollectionScreen';
 import DecksScreen from './screens/DecksScreen';
-import ListScreen from './screens/ListScreen';
 import LifeScreen from './screens/LifeScreen';
+import ListScreen from './screens/ListScreen';
 import LoginScreen from './screens/LoginScreen';
 import ProfileScreen from './screens/ProfileScreen';
 import SearchScreen from './screens/SearchScreen';
 
-const TABS = [
-  { name: 'collection', label: 'Collection', Icon: IBox, match: ['collection'] },
-  { name: 'decks', label: 'Decks', Icon: ICards, match: ['decks'] },
-  { name: 'search', label: 'Search', Icon: ISearch, match: ['search', 'card'] },
-  { name: 'profile', label: 'Profile', Icon: IUser, match: ['profile'] },
+const TABS: { name: TabName; label: string; Icon: ComponentType }[] = [
+  { name: 'collection', label: 'Collection', Icon: IBox },
+  { name: 'decks', label: 'Decks', Icon: ICards },
+  { name: 'search', label: 'Search', Icon: ISearch },
+  { name: 'profile', label: 'Profile', Icon: IUser },
 ];
 
-export default function App() {
-  const route = useRoute();
+function Screen({ route }: { route: Route }) {
   const authReady = useStore((s) => s.authReady);
+  if (!authReady && !['search', 'card', 'life'].includes(route.name)) return <Loading />;
+  switch (route.name) {
+    case 'card':
+      return <CardScreen />;
+    case 'collection':
+      return <CollectionScreen />;
+    case 'decks':
+      return <DecksScreen />;
+    case 'list':
+      return <ListScreen />;
+    case 'profile':
+      return <ProfileScreen />;
+    case 'login':
+      return <LoginScreen />;
+    case 'life':
+      return <LifeScreen />;
+    default:
+      return <SearchScreen />;
+  }
+}
+
+/** One screen of a tab's stack. Hidden screens stay mounted, so they keep their state (and still get data updates). */
+function Pane({ id, path, visible }: { id: string; path: string; visible: boolean }) {
+  const route = useMemo(() => parseRoute(path), [path]);
+  const ctx = useMemo(() => ({ id, visible }), [id, visible]);
+  return (
+    <div className="pane" hidden={!visible} data-pane={id}>
+      <RouteContext.Provider value={route}>
+        <PaneContext.Provider value={ctx}>
+          <Screen route={route} />
+        </PaneContext.Provider>
+      </RouteContext.Provider>
+    </div>
+  );
+}
+
+export default function App() {
+  const nav = useNav();
   const lists = useStore((s) => s.lists);
+  const listsReady = useStore((s) => s.listsReady);
   const online = useOnline();
+  const names = useRef(new Map<string, string>());
 
   useEffect(() => {
     startAuth();
@@ -32,51 +85,45 @@ export default function App() {
     void loadNameIndex().catch(() => undefined);
   }, []);
 
-  let screen;
-  switch (route.name) {
-    case 'card':
-      screen = <CardScreen />;
-      break;
-    case 'collection':
-      screen = <CollectionScreen />;
-      break;
-    case 'decks':
-      screen = <DecksScreen />;
-      break;
-    case 'list':
-      screen = <ListScreen key={route.params[0]} />;
-      break;
-    case 'profile':
-      screen = <ProfileScreen />;
-      break;
-    case 'login':
-      screen = <LoginScreen />;
-      break;
-    case 'life':
-      screen = <LifeScreen />;
-      break;
-    default:
-      screen = <SearchScreen key={route.raw.startsWith('search') ? 'search' : 'home'} />;
-  }
+  // decks open in the Decks tab, binders and lists in Collection (read live: a list created a moment ago counts)
+  useEffect(() => {
+    setListTabResolver((id) => {
+      const l = store.get().lists.find((x) => x.id === id);
+      return l ? (l.type === 'deck' ? 'decks' : 'collection') : null;
+    });
+  }, []);
+  useEffect(() => {
+    for (const l of lists) names.current.set(l.id, l.name);
+    if (!listsReady) return;
+    // a deck or list deleted in another tab or on another device: its tab goes back to the list of decks/lists
+    const closed = syncListRoutes(new Map(lists.map((l) => [l.id, l.type])));
+    for (const id of closed) toast(`“${names.current.get(id) ?? 'That list'}” was deleted`);
+  }, [lists, listsReady]);
 
-  const listType = route.name === 'list' ? (route.params[0] === 'all' ? 'binder' : lists.find((l) => l.id === route.params[0])?.type) : null;
-  const activeTab = route.name === 'list' ? (listType === 'deck' ? 'decks' : 'collection') : TABS.find((t) => t.match.includes(route.name))?.name ?? 'search';
+  const visibleKey = visiblePaneKey(nav);
+  useLayoutEffect(() => restoreScroll(), [visibleKey]);
 
   return (
     <div className="app">
       {!online ? <div className="offline-bar">Offline — changes will sync later</div> : null}
-      {!authReady && !['search', 'card', 'life'].includes(route.name) ? <Loading /> : screen}
-      {route.name !== 'login' && route.name !== 'life' ? (
+      {TAB_NAMES.flatMap((tab) =>
+        (nav.stacks[tab] ?? []).map((path, i, stack) => {
+          const id = paneKey(tab, i, path);
+          return <Pane key={id} id={id} path={path} visible={!nav.overlay && nav.active === tab && i === stack.length - 1} />;
+        }),
+      )}
+      {nav.overlay ? <Pane key={visibleKey} id={visibleKey} path={nav.overlay} visible /> : null}
+      {!nav.overlay ? (
         <nav className="tabbar" aria-label="Main">
           {TABS.map(({ name, label, Icon }) => (
             <a
               key={name}
               href={`#/${name}`}
-              className={activeTab === name ? 'active' : ''}
-              aria-current={activeTab === name ? 'page' : undefined}
+              className={nav.active === name ? 'active' : ''}
+              aria-current={nav.active === name ? 'page' : undefined}
               onClick={(e) => {
                 e.preventDefault();
-                navigate(name);
+                selectTab(name);
               }}
             >
               <Icon />

@@ -3,22 +3,22 @@ import { usePricing } from '../lib/hooks';
 import { PRICE_SOURCES, type PriceSource } from '../lib/pricing';
 import { finishesOf, snapFromCard } from '../lib/scryfall';
 import { ensureStoreDb, useStore } from '../lib/store';
-import { cardKingdomUrl, cardmarketUrl, dragonShieldUrl, goldfishUrl, STORE_NAMES, type StoreId, tcgplayerUrl } from '../lib/stores';
+import { cardKingdomUrl, cardmarketUrl, dragonShieldUrl, goldfishUrl, scryfallUrl, STORE_NAMES, type StoreId, tcgplayerUrl } from '../lib/stores';
 import { type Finish, FINISH_LABEL, type ScryfallCard } from '../lib/types';
-import { ICart, IExternal } from './icons';
+import { IExternal } from './icons';
 import { Sheet } from './ui';
 
 interface Row {
   store: StoreId;
   href: string;
   prices?: { label: string; source: PriceSource }[];
-  /** price sites whose terms forbid copying their prices: link only */
-  linkOnly?: boolean;
+  /** sites shown as a link only: their prices can't be copied (MTGGoldfish, Dragon Shield) or they are not shops */
+  note?: string;
 }
 
 /**
- * Every reference price for one printing + finish, each with a link to that store's page for the exact printing
- * (add to cart there). Prices are shown in the user's currency.
+ * Every reference price for one printing + finish, each with a link to that site's page for the exact printing
+ * (for more details). Prices are shown in the user's currency.
  */
 export function StorePrices({ card, finish: initial }: { card: ScryfallCard; finish?: Finish }) {
   const pricing = usePricing();
@@ -39,8 +39,9 @@ export function StorePrices({ card, finish: initial }: { card: ScryfallCard; fin
     { store: 'tcgplayer', href: tcgplayerUrl(card, finish), prices: [{ label: 'Low', source: 'tcg_low' }, { label: 'Mid', source: 'tcg_mid' }, { label: 'Market', source: 'tcg_market' }] },
     { store: 'cardkingdom', href: cardKingdomUrl(card, finish, storeDb), prices: [{ label: 'Retail', source: 'ck' }] },
     { store: 'cardmarket', href: cardmarketUrl(card), prices: [{ label: 'Trend', source: 'cm' }] },
-    { store: 'mtggoldfish', href: goldfishUrl(card, finish), linkOnly: true },
-    { store: 'dragonshield', href: dragonShieldUrl(card), linkOnly: true },
+    { store: 'mtggoldfish', href: goldfishUrl(card, finish), note: "Price on MTGGoldfish's site" },
+    { store: 'dragonshield', href: dragonShieldUrl(card), note: "Price on Dragon Shield's site" },
+    { store: 'scryfall', href: scryfallUrl(card), note: 'Rules, rulings, legality, every printing' },
   ];
   const isRef = (s: PriceSource) => s === pricing.main || s === pricing.second;
 
@@ -59,8 +60,8 @@ export function StorePrices({ card, finish: initial }: { card: ScryfallCard; fin
         <div key={r.store} className="store-row">
           <div className="grow" style={{ minWidth: 0 }}>
             <div className="bold small">{STORE_NAMES[r.store]}</div>
-            {r.linkOnly ? (
-              <div className="tiny muted">Price on {STORE_NAMES[r.store]}'s site</div>
+            {r.note ? (
+              <div className="tiny muted">{r.note}</div>
             ) : (
               <div className="store-vals tnum">
                 {r.prices!.map((p) => (
@@ -71,21 +72,15 @@ export function StorePrices({ card, finish: initial }: { card: ScryfallCard; fin
               </div>
             )}
           </div>
-          <a
-            className={`btn sm ${r.linkOnly ? '' : 'buy'}`}
-            href={r.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`${r.linkOnly ? 'See price on' : 'Buy on'} ${STORE_NAMES[r.store]}`}
-          >
-            {r.linkOnly ? <IExternal style={{ width: 15, height: 15 }} /> : <ICart style={{ width: 16, height: 16 }} />}
-            {r.linkOnly ? 'See' : 'Buy'}
+          <a className="btn sm" href={r.href} target="_blank" rel="noopener noreferrer" aria-label={`Open on ${STORE_NAMES[r.store]}`}>
+            <IExternal style={{ width: 15, height: 15 }} />
+            Open
           </a>
         </div>
       ))}
       <p className="tiny dim" style={{ margin: '8px 2px 0' }}>
-        Buttons open this exact printing on each site, where you can add it to your cart. MTGGoldfish and Dragon Shield don't allow copying their
-        prices, so they open on their own sites. Prices update daily; highlighted = your reference prices.
+        Open shows this exact printing on each site for more details. MTGGoldfish and Dragon Shield don't allow copying their prices, so see
+        them on their sites. Prices update daily; highlighted = your reference prices.
       </p>
     </div>
   );

@@ -403,7 +403,6 @@ input[type='search']::-webkit-search-decoration { -webkit-appearance: none; appe
 .store-vals .lbl { color: var(--text-3); font-size: 11.5px; font-weight: 700; letter-spacing: 0.3px; text-transform: uppercase; }
 .store-vals .ref { color: var(--accent); font-weight: 700; }
 .store-row .btn { display: inline-flex; align-items: center; gap: 6px; flex: none; text-decoration: none; min-height: 36px; }
-.store-row .btn.buy { color: var(--accent); }
 .bracket-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--surface-3); background: var(--surface-2); color: var(--text-1); font-size: 13px; font-weight: 700; }
 .bracket-pill .n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: var(--accent); color: var(--accent-ink); font-size: 12.5px; }
 .bracket-pill.over .n { background: #eb6263; color: #fff; }
@@ -413,3 +412,34 @@ input[type='search']::-webkit-search-decoration { -webkit-appearance: none; appe
 .print-actions { display: flex; flex-direction: column; gap: 2px; flex: none; }
 .price-grid .l.ck { color: #00a888; }
 .price-grid .l.cm { color: #9887ef; }
+
+/* ---------- binder/list rows: 👁 View and ✏️ Edit instead of the mana cost ---------- */
+.entry-row.split { padding: 0; gap: 0; }
+.entry-row.split:active { background: none; }
+.entry-main {
+  display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 64px;
+  padding: 8px 6px 8px 12px; background: none; border: 0; text-align: left;
+}
+.entry-main:active { background: var(--surface-2); }
+.row-icons { display: flex; flex-direction: column; gap: 5px; padding: 0 10px 0 2px; flex: none; }
+.mini-btn { width: 34px; height: 26px; display: grid; place-items: center; border-radius: 8px; border: 0; background: var(--surface-2); color: var(--text-2); }
+.mini-btn svg { width: 16px; height: 16px; }
+.mini-btn:active { background: var(--surface-3); color: var(--accent); }
+
+/* ---------- "already have it?" ---------- */
+.owned-panel { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: rgba(10, 172, 35, 0.08); border: 1px solid rgba(10, 172, 35, 0.3); }
+.owned-panel.none { display: flex; align-items: center; gap: 6px; background: var(--surface-1); border-color: var(--line); color: var(--text-2); font-size: 13px; }
+.owned-panel.none svg { color: var(--text-3); flex: none; }
+.owned-places { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.owned-places .chip { min-height: 30px; padding: 3px 10px; font-size: 12.5px; gap: 5px; }
+.chip.static { cursor: default; }
+.owned-target { margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--warning); }
+.badge.owned { background: rgba(10, 172, 35, 0.18); color: #7ee38f; }
+.badge.inlist { background: rgba(51, 140, 237, 0.18); color: #9cc3ff; }
+.result { position: relative; }
+.tile-badge { position: absolute; top: 4px; left: 4px; pointer-events: none; }
+.tile-badge .badge { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.tile-badge .badge.owned { background: #0f3d18; }
+.tile-badge .badge.inlist { background: #13294a; }
+.print .thumb-wrap .have { position: absolute; left: 3px; top: 3px; background: #0f3d18; color: #7ee38f; font-size: 10px; font-weight: 700; padding: 0 4px; border-radius: 4px; }
+.stale { color: var(--warning); font-weight: 600; }

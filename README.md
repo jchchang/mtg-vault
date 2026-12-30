@@ -14,25 +14,37 @@ can sign in from any device.
    (6+ characters). Use the same email/password on any other device to see the same data.
 3. **Search a card:** tap **Search** and start typing. The 10 closest names appear instantly (typos are fine).
    Tap one to see every printing with **TCGplayer LOW / MID / MARKET** for Normal / Foil / Etched.
-   **Prices & where to buy** (and the 🛒 next to each printing) shows TCGplayer, Card Kingdom and Cardmarket prices
-   with a **Buy** button that opens that exact printing in the store, plus **See** links to MTGGoldfish and Dragon Shield.
-4. **Add it:** tap **+** (top right, or next to a specific printing) → pick a binder or deck → quantity → **Add**.
+   **Prices & links** (and the ↗ next to each printing) shows TCGplayer, Card Kingdom and Cardmarket prices, each with
+   an **Open** link to that exact printing on the site, plus links to MTGGoldfish, Dragon Shield and Scryfall.
+4. **Already have it?** Before you add a card, the app shows where you already have it (like ManaBox):
+   **Own 3** / **In 1 deck** badges on suggestions, results and recent cards; on the card page, in the add sheet and in the
+   version picker: "You own 3 · in 1 binder · 1 deck · this printing: 1" and "*My deck* already has 1".
+   Printings you own say **Own N** in the version list.
+   **Add it:** tap **+** (top right, or next to a specific printing) → pick a binder or deck → quantity → **Add**.
 5. **Decks:** **Decks → +** to create one (format *Commander*), or **↑** (import) to paste a decklist.
    Inside any binder, list or deck, type in *Add card by name*: tap a name (or press Return) to **choose the version**
    (every printing with its prices, like the Search tab), or its **+** to add the default printing in one tap.
    In a Commander deck, the first legendary creature you add becomes the commander.
    The deck header shows the live **Commander bracket**; adding a Game Changer, fast mana, mass land denial, an extra-turn
    card or a two-card combo says how it changes the bracket (and warns before you add it). **Check** explains the
-   bracket and legality; **Hand** draws a sample hand; **⋯ → Buy missing cards on TCGplayer** fills a TCGplayer cart.
-6. **Collection value:** **Collection** shows the total value in your main and second price, per binder.
-   Tap a card in a binder or deck to change its quantity, **printing** (with prices), finish, condition or language.
+   bracket and legality; **Hand** draws a sample hand.
+6. **Collection value:** **Collection** shows the total value in your main and second price, per binder, and
+   **Prices as of …** (amber when the prices are more than 2 days old).
+   In a binder or list, each card row has **👁** (open the card page, like Search) and **✏️** (edit); tapping the row
+   also edits. Edit changes the quantity, **printing** (with prices), finish, condition or language.
+   Deck rows keep the mana cost; tap a deck card to edit it.
 7. **ManaBox:** export with **⋯ → Export** (deck text or ManaBox CSV → Copy / Download / Share).
    Import ManaBox exports with **↑** on **Collection** (CSV) or **Decks** (deck text) — paste or pick the file.
 8. **Game night:** **Decks → ♥** opens a 2–4 player life counter (commander damage, poison, d20).
 9. **Prices (like ManaBox):** **Profile → Prices** sets the *main price* (totals, card rows, sorting) and a smaller
    *second price* — TCGplayer Market / Low / Mid, Card Kingdom or Cardmarket Trend — and the currency (**US$, NT$, €**).
    Signed in, the settings follow your account to every device ("✓ Saved to your account").
-10. **Updates:** the app updates itself when it is opened or brought back to the foreground. The version is in
+10. **Tabs remember where you were:** switch from a deck's *Stats* to **Profile** and back, and you are on the same deck,
+    section and scroll position, with the same search text, filters, sort and open sheet. Changes made elsewhere (for
+    example a new main price) show up in place without moving the layout. This also survives the app updating itself.
+    Tap the tab you are on to go back to its first screen. If a deck or list is deleted (also on another device), its tab
+    goes back to the list with a short note.
+11. **Updates:** the app updates itself when it is opened or brought back to the foreground. The version is in
     **Profile → About**.
 
 ## Features
@@ -40,10 +52,12 @@ can sign in from any device.
 | Area | What it does |
 |---|---|
 | Search | Typo-tolerant type-ahead over all ~35,600 card names (best 10), plus Scryfall full-text, type and advanced-syntax search |
-| Card page | Image (flip for double-faced cards), rules text, all printings grouped by set with TCGplayer Low/Mid/Market per finish, legality in 16 formats, rulings, Game Changer badge, "in your lists" |
-| Prices | Main + second reference price: TCGplayer Market / Low / Mid, Card Kingdom (retail), Cardmarket (trend); shown in US$, NT$ or € (daily exchange rates). Used for totals, card rows, sorting and the version pickers |
-| Where to buy | Per printing and finish: TCGplayer, Card Kingdom and Cardmarket prices with a **Buy** link to that exact printing; MTGGoldfish and Dragon Shield as links (their terms don't allow copying their prices). Decks and lists: send the (missing) cards to a TCGplayer cart (Mass Entry) |
-| Collection | Binders (owned cards), lists (wishlists/trades, not counted), "All collection", total value in your main and second price, value split by binder, purchase price total, 30-day value history (TCGplayer Market) |
+| Card page | Image (flip for double-faced cards), rules text, all printings grouped by set with TCGplayer Low/Mid/Market per finish, legality in 16 formats, rulings, Game Changer badge, where you already have it |
+| Already have it? | Before adding, from search or from *Add card by name*: **Own N** / **In …** badges on suggestions, results and recent cards; on the card page, the add sheet and the version picker: total owned (binders), which binders / decks / lists have it (tap to open), copies of this printing, and how many the target deck or list already has; **Own N** on owned printings. Matched by card (any printing) and by exact printing |
+| Prices | Main + second reference price: TCGplayer Market / Low / Mid, Card Kingdom (retail), Cardmarket (trend); shown in US$, NT$ or € (daily exchange rates). Used for totals, card rows, sorting and the version pickers. Refreshed three times a day; "Prices as of …" on Collection |
+| Prices & links | Per printing and finish: TCGplayer, Card Kingdom and Cardmarket prices, each with an **Open** link to that exact printing; links to MTGGoldfish, Dragon Shield and Scryfall (MTGGoldfish's and Dragon Shield's terms don't allow copying their prices). Links only: no carts |
+| Collection | Binders (owned cards), lists (wishlists/trades, not counted), "All collection", total value in your main and second price, value split by binder, purchase price total, 30-day value history (TCGplayer Market). Binder/list rows: **👁 View** and **✏️ Edit** |
+| Tabs | Each tab keeps its own screens (e.g. Decks → deck → Stats), section, filters, sort, view mode, scroll position, search text and open sheets, also when the app updates itself (saved on the device). Live data (price settings, edits on other devices, new prices) updates in place. Tap the active tab to go back to its first screen |
 | Decks | Commander / Standard / Pioneer / Modern / Legacy / Vintage / Pauper / Brawl / Oathbreaker; commander, main, side and maybe boards; quick add; change printing, finish, condition, language; move/copy; proxies |
 | Commander check | Comprehensive Rules (Nov 6, 2026): exactly 100 cards, legendary creature / **Vehicle / Spacecraft** commanders, all partner variants, color identity incl. **Rulebreaker**, singleton (+ "any number" / "up to N" cards), official banned list (incl. Dec 14, 2026 unbans), sideboard / companion rules |
 | Bracket estimate | Commander Brackets update of **Dec 14, 2026** (1 Exhibition · 2 Battlecruiser · 3 Clash · 4 High-Power · 5 Unlimited): Game Changers incl. Permanent Fast Mana category, two-card combos (Commander Spellbook), mass land denial, extra turns, tutors (info). Lists the reasons, lets you set a target bracket, and lets you mark false positives as "not counting". Live while building: bracket badge in the deck header and on deck tiles, *GC / Fast mana / MLD / Extra turn / Combo* badges on cards, and a note on every add that changes the bracket (a warning before adding) |
@@ -62,7 +76,7 @@ can sign in from any device.
   `Language` = `en, de, fr, …, zh_CN, zh_TW`. Like ManaBox, the `Scryfall ID` is the English printing and the language is a separate column.
 * **Deck text:** MTG Arena format with `Commander` / `Deck` / `Sideboard` sections, e.g. `1 Sol Ring (CMM) 410`.
 
-## Data sources (refreshed daily by GitHub Actions)
+## Data sources (refreshed three times a day by GitHub Actions)
 
 * Card data, images, legality, Game Changers: [Scryfall](https://scryfall.com) API (called directly from the browser).
 * TCGplayer Low / Mid / Market prices: [TCGCSV](https://tcgcsv.com) (a daily mirror of TCGplayer's catalog), compacted into
@@ -75,15 +89,18 @@ can sign in from any device.
 * MTGGoldfish and Dragon Shield: links only. Their terms of use don't allow copying or republishing their prices.
 * Two-card combos: [Commander Spellbook](https://commanderspellbook.com); mass land denial / extra turns / tutors: Scryfall Tagger.
 
-These upstream APIs don't allow browser (CORS) access, so `.github/workflows/deploy.yml` fetches them every day at 21:35 UTC
-and publishes static JSON with the site.
+These upstream APIs don't allow browser (CORS) access, so `.github/workflows/deploy.yml` fetches them three times a day,
+at 22:45, 06:45 and 14:45 UTC (06:45, 14:45 and 22:45 in Taipei), and publishes static JSON with the site.
+TCGCSV and Scryfall publish once a day (about 20:00 and 22:00 UTC), so the 22:45 UTC run brings the new day's prices;
+the other runs pick up Card Kingdom changes and cover a skipped scheduled run. The app files are built from the commit
+(stamped with the commit date, not the build time), so a data-only run doesn't change them and installed apps don't reload.
 
 ## Architecture
 
 ```
 React 19 + TypeScript + Vite (PWA)      GitHub Pages (static hosting)
         │                                      ▲
-        ├── Scryfall API (cards, prints)        │ daily: build-data.mjs → data/prices.json, stores.json,
+        ├── Scryfall API (cards, prints)        │ 3×/day: build-data.mjs → data/prices.json, stores.json,
         ├── data/*.json (prices, bracket)  ─────┘        bracket.json, meta.json (incl. exchange rates)
         └── Firebase Auth + Cloud Firestore (users/{uid}/lists, users/{uid}/entries, meta/history)
 ```
@@ -93,6 +110,8 @@ React 19 + TypeScript + Vite (PWA)      GitHub Pages (static hosting)
 * `src/lib/fuzzy.ts` – name search · `src/lib/prices.ts` – TCGplayer price table
 * `src/lib/pricing.ts` – reference prices and currencies · `src/lib/stores.ts` – Card Kingdom / Cardmarket table and store links
 * `src/lib/store.ts` – auth + Firestore sync · `firestore.rules` – per-user security rules
+* `src/lib/nav.ts` – per-tab navigation rules · `src/lib/router.ts` – tab stacks, history, saved tab state and scroll
+* `src/lib/owned.ts` – "already have it" index (by card and by printing) · `src/components/Owned.tsx` – badges and panel
 
 ## Development
 
@@ -100,7 +119,7 @@ React 19 + TypeScript + Vite (PWA)      GitHub Pages (static hosting)
 npm ci
 npm run data        # fetch daily data into public/data (prices, bracket inputs)
 npm run dev         # http://localhost:5173/mtg-vault/
-npm test            # unit tests (rules, brackets, ManaBox formats, parsers, search, prices)
+npm test            # unit tests (rules, brackets, ManaBox formats, parsers, search, prices, tabs, ownership)
 npm run typecheck
 npm run build
 node e2e/full.mjs <url> <screenshot-dir>   # end-to-end check on an emulated iPhone (creates & deletes a test account)

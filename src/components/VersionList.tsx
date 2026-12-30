@@ -4,7 +4,8 @@ import { PRICE_SOURCES, type Pricing } from '../lib/pricing';
 import { priceFor } from '../lib/prices';
 import { cardImage, finishesOf, getSets, type SetInfo, snapFromCard } from '../lib/scryfall';
 import { FINISH_LABEL, type ScryfallCard } from '../lib/types';
-import { ICart, IPlus } from './icons';
+import { IExternal, IPlus } from './icons';
+import { useOwned } from './Owned';
 import { StorePricesSheet } from './StorePrices';
 import { Empty, Loading } from './ui';
 
@@ -93,7 +94,10 @@ export function VersionList({
   const [sets, setSets] = useState<Map<string, SetInfo> | null>(null);
   const [filter, setFilter] = useState('');
   const [sort, setSort] = useState<SortMode>('new');
-  const [buyFor, setBuyFor] = useState<ScryfallCard | null>(null);
+  const [linksFor, setLinksFor] = useState<ScryfallCard | null>(null);
+  const owned = useOwned();
+  const oid = prints?.[0] ? (prints[0].oracle_id ?? prints[0].id) : undefined; // same key entries are stored with
+  const have = oid ? owned.byOracle.get(oid) : undefined;
 
   useEffect(() => {
     getSets().then(setSets).catch(() => undefined);
@@ -148,11 +152,16 @@ export function VersionList({
               <button className="thumb-wrap" onClick={() => (onSelect ?? onAdd)(p)} aria-label={`${onSelect ? 'Show' : 'Choose'} ${p.set_name} #${p.collector_number}`}>
                 <img className="thumb lg" src={cardImage(p, 'small') ?? ''} alt="" loading="lazy" />
                 <span className="cn">#{p.collector_number}</span>
+                {have?.bySid.get(p.id) ? (
+                  <span className="have" data-testid="have-printing">
+                    {have.ownedBySid.get(p.id) ? `Own ${have.ownedBySid.get(p.id)}` : `In lists ${have.bySid.get(p.id)}`}
+                  </span>
+                ) : null}
               </button>
               <PriceGrid card={p} pricing={pricing} />
               <div className="print-actions">
-                <button className="icon-btn" aria-label={`Prices and buy links for ${p.set_name} #${p.collector_number}`} onClick={() => setBuyFor(p)}>
-                  <ICart />
+                <button className="icon-btn" aria-label={`Prices and links for ${p.set_name} #${p.collector_number}`} onClick={() => setLinksFor(p)}>
+                  <IExternal />
                 </button>
                 <button className="icon-btn accent" aria-label={`Add ${p.set_name} #${p.collector_number}`} onClick={() => onAdd(p)}>
                   <IPlus />
@@ -165,10 +174,10 @@ export function VersionList({
       {prints && !shown.length ? <Empty title="No versions match that filter" /> : null}
       <p className="tiny dim" style={{ marginTop: 10 }}>
         LOW / MID / MARKET are TCGplayer prices{pricing.needsStoreDb ? ' · CK = Card Kingdom · CM = Cardmarket trend' : ''} (updated daily
-        {pricing.priceDb?.asOf ? `, as of ${new Date(pricing.priceDb.asOf).toLocaleDateString()}` : ''}). Tap the cart for every store's price and a buy
-        link.
+        {pricing.priceDb?.asOf ? `, as of ${new Date(pricing.priceDb.asOf).toLocaleDateString()}` : ''}). Tap ↗ for every store's price and links to more
+        details.
       </p>
-      <StorePricesSheet card={buyFor} onClose={() => setBuyFor(null)} />
+      <StorePricesSheet card={linksFor} onClose={() => setLinksFor(null)} />
     </>
   );
 }

@@ -1,9 +1,11 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { IChevron, ISearch, IX } from '../components/icons';
+import { OwnedBadge, useOwned } from '../components/Owned';
 import { Empty, Loading } from '../components/ui';
 import { searchNames } from '../lib/fuzzy';
 import { useDebounced, useLocalStorage, useNameIndex, usePricing } from '../lib/hooks';
-import { navigate, useRoute } from '../lib/router';
+import { infoForName } from '../lib/owned';
+import { navigate, usePaneState, useRoute } from '../lib/router';
 import { autocomplete, cardImage, finishesOf, searchCards, snapFromCard } from '../lib/scryfall';
 import type { ScryfallCard } from '../lib/types';
 
@@ -44,8 +46,10 @@ function buildQuery(mode: Mode, q: string): string {
 
 export default function SearchScreen() {
   const route = useRoute();
-  const [q, setQ] = useState(route.query.get('q') ?? '');
-  const [mode, setMode] = useState<Mode>((route.query.get('m') as Mode) || 'name');
+  // kept per screen: switching tabs (or an app reload) comes back to the same search
+  const [q, setQ] = usePaneState('q', () => route.query.get('q') ?? '');
+  const [mode, setMode] = usePaneState<Mode>('mode', () => (route.query.get('m') as Mode) || 'name');
+  const owned = useOwned();
   const [focused, setFocused] = useState(false);
   const [results, setResults] = useState<{ cards: ScryfallCard[]; total: number; hasMore: boolean; page: number; query: string } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -174,6 +178,7 @@ export default function SearchScreen() {
               <span className="grow ellipsis">
                 <Highlight text={s} query={q} />
               </span>
+              <OwnedBadge info={infoForName(owned, s)} />
               <IChevron className="chev" />
             </button>
           ))}
@@ -198,6 +203,9 @@ export default function SearchScreen() {
                 return (
                   <button key={c.id} className="result" onClick={() => navigate(`card/${c.id}`)}>
                     <img className="card-img" src={cardImage(c, 'normal') ?? ''} alt={c.name} loading="lazy" />
+                    <span className="tile-badge">
+                      <OwnedBadge info={owned.byOracle.get(c.oracle_id ?? c.id)} />
+                    </span>
                     <div className="nm ellipsis">{c.name}</div>
                     <div className="pr">{pricing.fmtOf(v)}</div>
                   </button>
@@ -225,6 +233,9 @@ export default function SearchScreen() {
             {recent.slice(0, 12).map((c) => (
               <button key={c.id} className="result" onClick={() => navigate(`card/${c.id}`)}>
                 <img className="card-img" src={c.img ?? ''} alt={c.name} loading="lazy" />
+                <span className="tile-badge">
+                  <OwnedBadge info={infoForName(owned, c.name)} />
+                </span>
                 <div className="nm ellipsis">{c.name}</div>
               </button>
             ))}

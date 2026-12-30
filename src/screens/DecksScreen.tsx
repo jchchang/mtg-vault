@@ -5,7 +5,7 @@ import { ColorPips, Empty, Loading } from '../components/ui';
 import { bracketForEntries } from '../lib/bracket';
 import { useEntriesByList, usePricing } from '../lib/hooks';
 import { totalsFor } from '../lib/pricing';
-import { navigate } from '../lib/router';
+import { navigate, usePaneState } from '../lib/router';
 import { useStore } from '../lib/store';
 import { FORMATS } from '../lib/types';
 import { SignedOut } from './SignedOut';
@@ -17,7 +17,7 @@ export default function DecksScreen() {
   const pricing = usePricing();
   const bracketData = useStore((s) => s.bracketData);
   const byList = useEntriesByList();
-  const [q, setQ] = useState('');
+  const [q, setQ] = usePaneState('q', '');
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
 

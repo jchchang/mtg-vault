@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { back } from '../lib/router';
+import { back, usePaneVisible } from '../lib/router';
 import { getSymbols } from '../lib/scryfall';
 import { IBack, IX } from './icons';
 
@@ -42,9 +42,12 @@ let sheetSeq = 0;
 
 export function Sheet(props: { open: boolean; onClose: () => void; title?: ReactNode; children: ReactNode; footer?: ReactNode }) {
   const [depth, setDepth] = useState(0);
+  // a sheet left open in another tab (or under another screen) hides with it and comes back when it is shown again
+  const visible = usePaneVisible();
+  const shown = props.open && visible;
   // layout effect: the stack depth (z-index) is applied before the first paint, so no flash under the lower sheet
   useLayoutEffect(() => {
-    if (!props.open) return;
+    if (!shown) return;
     const id = ++sheetSeq;
     openSheets.push(id);
     setDepth(openSheets.length - 1);
@@ -56,8 +59,8 @@ export function Sheet(props: { open: boolean; onClose: () => void; title?: React
       if (!openSheets.length) document.body.style.overflow = '';
       window.removeEventListener('keydown', onKey);
     };
-  }, [props.open]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!props.open) return null;
+  }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!shown) return null;
   // portal: a sheet opened from inside another sheet (e.g. store prices from the version list) must not be
   // positioned or clipped by the outer sheet's scroll container / open animation
   return createPortal(

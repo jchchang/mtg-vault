@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { IExternal, IFlip, IPlus } from '../components/icons';
+import { OwnedPanel } from '../components/Owned';
 import { StorePrices } from '../components/StorePrices';
 import { FINISH_LABEL, VersionList } from '../components/VersionList';
 import { Empty, errorToast, Header, Loading, ManaCost, RulesText, Sheet, Stepper, toast, Toggle } from '../components/ui';
@@ -8,7 +9,7 @@ import { commanderEligibility } from '../lib/commander';
 import { useLocalStorage, usePricing } from '../lib/hooks';
 import { LANG_LABELS, parsePrice } from '../lib/normalize';
 import { PRICE_SOURCES } from '../lib/pricing';
-import { navigate, useRoute } from '../lib/router';
+import { navigate, usePaneState, useRoute } from '../lib/router';
 import { cardImage, finishesOf, getCard, getNamed, getPrints, getRulings, hasBackFace, type Ruling, snapFromCard } from '../lib/scryfall';
 import { addCard, createList, useStore } from '../lib/store';
 import { type Board, CONDITIONS, type Condition, type Finish, type ScryfallCard } from '../lib/types';
@@ -50,13 +51,11 @@ export default function CardScreen() {
   const [card, setCard] = useState<ScryfallCard | null>(null);
   const [prints, setPrints] = useState<ScryfallCard[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'versions' | 'details'>('versions');
+  const [tab, setTab] = usePaneState<'versions' | 'details'>('tab', 'versions');
   const [face, setFace] = useState(0);
   const [addFor, setAddFor] = useState<ScryfallCard | null>(null);
   const [rulings, setRulings] = useState<Ruling[] | null>(null);
   const [, setRecent] = useLocalStorage<RecentCard[]>('recent-cards', []);
-  const entries = useStore((s) => s.entries);
-  const lists = useStore((s) => s.lists);
 
   const byName = route.params[0] === 'name';
   const key = byName ? route.params[1] : route.params[0];
@@ -95,13 +94,6 @@ export default function CardScreen() {
     if (tab === 'details' && card && !rulings) getRulings(card).then(setRulings).catch(() => setRulings([]));
   }, [tab, card, rulings]);
   useEffect(() => setRulings(null), [card?.oracle_id]);
-
-  const owned = useMemo(() => {
-    if (!card) return [];
-    const byList = new Map<string, number>();
-    for (const e of entries) if (e.oid === card.oracle_id) byList.set(e.l, (byList.get(e.l) ?? 0) + e.qty);
-    return [...byList.entries()].map(([l, n]) => ({ list: lists.find((x) => x.id === l), n })).filter((x) => x.list);
-  }, [entries, lists, card]);
 
   if (error) {
     return (
@@ -160,6 +152,8 @@ export default function CardScreen() {
         </div>
       </div>
 
+      <OwnedPanel oracleId={card.oracle_id ?? card.id} sid={card.id} />
+
       <div className="oracle">
         {faces.map((f, i) => (
           <div className="face" key={i}>
@@ -178,21 +172,8 @@ export default function CardScreen() {
         ))}
       </div>
 
-      {owned.length ? (
-        <div className="panel" style={{ marginTop: 12 }}>
-          <div className="small muted" style={{ marginBottom: 6 }}>In your lists</div>
-          <div className="chips" style={{ flexWrap: 'wrap' }}>
-            {owned.map(({ list, n }) => (
-              <button key={list!.id} className="chip" onClick={() => navigate(`list/${list!.id}`)}>
-                {n}× {list!.name}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
       <div className="panel" style={{ marginTop: 12 }}>
-        <h3 style={{ marginBottom: 4 }}>Prices &amp; where to buy</h3>
+        <h3 style={{ marginBottom: 4 }}>Prices &amp; links</h3>
         <div className="tiny muted" style={{ marginBottom: 4 }}>
           {card.set_name} · #{card.collector_number}
         </div>
@@ -390,6 +371,7 @@ export function AddToListSheet({
           </div>
         </div>
       </div>
+      <OwnedPanel oracleId={card.oracle_id ?? card.id} sid={card.id} target={target} linkable={false} />
       {!user ? (
         <div className="stack">
           <p className="muted">Sign in to save cards to your decks and collection — your lists sync to every device.</p>

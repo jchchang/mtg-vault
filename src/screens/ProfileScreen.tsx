@@ -87,8 +87,8 @@ function PriceSettings() {
           </div>
         ) : null}
         <p className="tiny dim" style={{ margin: 0 }}>
-          Every card also has buttons that open it on TCGplayer, Card Kingdom, Cardmarket, MTGGoldfish and Dragon Shield (add to cart there).
-          MTGGoldfish and Dragon Shield don't allow copying their prices, so their prices are shown on their own sites.
+          Every card also has links that open it on TCGplayer, Card Kingdom, Cardmarket, MTGGoldfish, Dragon Shield and Scryfall for more details.
+          MTGGoldfish and Dragon Shield don't allow copying their prices, so see them on their own sites.
         </p>
       </div>
     </>
@@ -178,7 +178,10 @@ export default function ProfileScreen() {
       <div className="panel small muted stack" style={{ gap: 8 }}>
         <div>Card data and images: <a href="https://scryfall.com" target="_blank" rel="noreferrer">Scryfall</a>. Prices, refreshed daily: TCGplayer (via <a href="https://tcgcsv.com" target="_blank" rel="noreferrer">TCGCSV</a>), <a href="https://www.cardkingdom.com" target="_blank" rel="noreferrer">Card Kingdom</a> (public price list) and Cardmarket (via Scryfall). Combos: <a href="https://commanderspellbook.com" target="_blank" rel="noreferrer">Commander Spellbook</a>.</div>
         <div>Commander rules per the Comprehensive Rules (Nov 6, 2026) and the Commander Brackets update of Dec 14, 2026.</div>
-        <div data-testid="app-version">Version {__APP_VERSION__} · built {new Date(__BUILD_TIME__).toLocaleString()}</div>
+        <div data-testid="app-version">
+          Version {__APP_VERSION__}
+          {__APP_DATE__ ? ` · ${new Date(__APP_DATE__).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}` : ''}
+        </div>
         <div>MTG Vault is unofficial Fan Content permitted under the Wizards of the Coast Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</div>
       </div>
 

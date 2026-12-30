@@ -4,6 +4,7 @@
  * MTGGoldfish and Dragon Shield forbid copying their prices, so they are links only (src/lib/stores.ts).
  */
 import { computeTotals, formatUSD, type PriceDB, priceFor, type Totals } from './prices';
+import type { DataMeta } from './data';
 import type { StoreDB } from './stores';
 import type { CardSnap, Entry, Finish } from './types';
 
@@ -47,6 +48,23 @@ export function formatIn(v: number | null | undefined, cur: Currency, opts: { co
   }
   const digits = cur === 'TWD' ? 0 : 2;
   return `${sign}${sym}${abs.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+}
+
+/** When the data behind a price source was published (ISO), from meta.json. */
+export function priceAsOf(meta: Pick<DataMeta, 'prices' | 'stores'> | null | undefined, source: PriceSource): string | null {
+  if (!meta) return null;
+  const store = source === 'ck' || source === 'cm';
+  const v = (source === 'ck' ? meta.stores?.ck.asOf : source === 'cm' ? meta.stores?.cm.asOf : meta.prices?.asOf) ?? (store ? meta.stores?.updated : meta.prices?.updated) ?? null;
+  if (!v) return null;
+  // Card Kingdom writes "2026-12-29 16:11:36" (no time zone): make it ISO so every browser, Safari included, can read it
+  return /^\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?$/.test(v) ? `${v.replace(' ', 'T')}Z` : v;
+}
+
+/** Prices are refreshed several times a day; older than this means the refresh has stopped. */
+export const STALE_AFTER_MS = 2 * 86400e3;
+export function isStale(asOf: string | null, now = Date.now()): boolean {
+  const t = asOf ? Date.parse(asOf) : Number.NaN;
+  return Number.isFinite(t) && now - t > STALE_AFTER_MS;
 }
 
 export class Pricing {

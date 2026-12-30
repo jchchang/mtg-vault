@@ -5,8 +5,8 @@ import { ExportSheet, ImportSheet, ListEditSheet } from '../components/ListSheet
 import { Empty, Loading } from '../components/ui';
 import { listColor, useEntriesByList, usePricing } from '../lib/hooks';
 import { formatPaid } from '../lib/prices';
-import { PRICE_SOURCES, type PricedTotals, type Pricing, totalsFor } from '../lib/pricing';
-import { navigate } from '../lib/router';
+import { isStale, PRICE_SOURCES, priceAsOf, type PricedTotals, type Pricing, totalsFor } from '../lib/pricing';
+import { navigate, usePaneState, usePaneVisible } from '../lib/router';
 import { recordHistory, useStore } from '../lib/store';
 import type { CardList, Entry } from '../lib/types';
 import { SignedOut } from './SignedOut';
@@ -20,7 +20,7 @@ export default function CollectionScreen() {
   const pricing = usePricing();
   const history = useStore((s) => s.history);
   const byList = useEntriesByList();
-  const [tab, setTab] = useState<'binders' | 'lists'>('binders');
+  const [tab, setTab] = usePaneState<'binders' | 'lists'>('tab', 'binders');
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -32,9 +32,11 @@ export default function CollectionScreen() {
   const total = useMemo(() => totalsFor(collectionEntries, pricing), [collectionEntries, pricing]);
   const exportEntries = useMemo(() => [...binders, ...others].flatMap((b) => byList.get(b.id) ?? []), [binders, others, byList]);
 
+  // only while Collection is on screen: hidden screens stay loaded but shouldn't write on their own
+  const visible = usePaneVisible();
   useEffect(() => {
-    if (db && entriesReady && user) void recordHistory(total.market, total.low, total.cards).catch(() => undefined);
-  }, [db, entriesReady, user, total.market, total.low, total.cards]);
+    if (visible && db && entriesReady && user) void recordHistory(total.market, total.low, total.cards).catch(() => undefined);
+  }, [visible, db, entriesReady, user, total.market, total.low, total.cards]);
 
   // value history is recorded as TCGplayer Market (US$): show the chart and weekly change only for that main price
   const showHistory = pricing.main === 'tcg_market';
@@ -86,6 +88,7 @@ export default function CollectionScreen() {
           ) : null}
           {formatPaid(total.paid) ? <span>Paid {formatPaid(total.paid)}</span> : null}
         </div>
+        <PricesAsOf source={pricing.main} />
         {total.mainMissing && !pricing.pending() ? (
           <div className="tiny dim" style={{ marginTop: 6 }} data-testid="collection-missing">
             {total.mainMissing} card{total.mainMissing === 1 ? '' : 's'} with no {pricing.label()} price (counted as 0)
@@ -155,5 +158,19 @@ function BinderRow({ list, entries, totals, pricing }: { list: CardList; entries
       <div className="price bold">{pricing.fmtOf(totals.main, pricing.main, { compact: true })}</div>
       <IChevron className="chev" />
     </button>
+  );
+}
+
+/** When the main price was last published; amber when the daily refresh has not run for over 2 days. */
+function PricesAsOf({ source }: { source: Pricing['main'] }) {
+  const meta = useStore((s) => s.meta);
+  const asOf = priceAsOf(meta, source);
+  if (!asOf) return null;
+  const stale = isStale(asOf);
+  const when = new Date(asOf).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return (
+    <div className={`tiny ${stale ? 'stale' : 'dim'}`} style={{ marginTop: 6 }} data-testid="prices-asof">
+      {stale ? `⚠ Prices as of ${when} — not refreshed for over 2 days` : `Prices as of ${when}`}
+    </div>
   );
 }

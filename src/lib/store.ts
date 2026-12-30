@@ -194,6 +194,7 @@ export function startAuth() {
   onAuthStateChanged(auth, (u) => {
     detach();
     settingsGen++;
+    wiped = false;
     if (!u) {
       set({ authReady: true, user: null, lists: [], entries: [], listsReady: false, entriesReady: false, history: {}, settings: withDefaults(localSettings()), settingsSaving: 0 });
       return;
@@ -465,8 +466,13 @@ export async function writeEntries(es: Entry[]) {
 
 // ---------------- value history ----------------
 
+// after "Delete all my data" the empty collection is not recorded (that would recreate the history doc)
+let wiped = false;
+
 export async function recordHistory(market: number, low: number, cards: number) {
   if (!state.user || !state.entriesReady || state.fromCache) return;
+  if (cards > 0) wiped = false;
+  else if (wiped) return;
   const day = new Date().toISOString().slice(0, 10);
   const prev = state.history[day];
   const round = (v: number) => Math.round(v * 100) / 100;
@@ -478,6 +484,7 @@ export async function recordHistory(market: number, low: number, cards: number) 
 }
 
 export async function deleteAllData() {
+  wiped = true;
   const ops = [
     ...state.entries.map((e) => (b: ReturnType<typeof writeBatch>) => b.delete(doc(entriesCol(), e.id))),
     ...state.lists.map((l) => (b: ReturnType<typeof writeBatch>) => b.delete(doc(listsCol(), l.id))),

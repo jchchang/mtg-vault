@@ -22,6 +22,7 @@ export const IDownload = (p: P) => (<svg {...base(p)}><path d="M12 3v13M7 11l5 5
 export const IUpload = (p: P) => (<svg {...base(p)}><path d="M12 16V3M7 8l5-5 5 5" /><path d="M5 21h14" /></svg>);
 export const ICopy = (p: P) => (<svg {...base(p)}><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg>);
 export const ITrash = (p: P) => (<svg {...base(p)}><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>);
+export const IEye = (p: P) => (<svg {...base(p)}><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>);
 export const IEdit = (p: P) => (<svg {...base(p)}><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13 7 4 4" /></svg>);
 export const IFlip = (p: P) => (<svg {...base(p)}><path d="M4 12a8 8 0 0 1 13.7-5.6L20 9" /><path d="M20 4v5h-5" /><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15" /><path d="M4 20v-5h5" /></svg>);
 export const IChart = (p: P) => (<svg {...base(p)}><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>);
@@ -34,4 +35,3 @@ export const ICloud = (p: P) => (<svg {...base(p)}><path d="M7 18h10a4 4 0 0 0 .
 export const IStar = (p: P) => (<svg {...base(p)}><path d="m12 3 2.7 5.6 6.1.8-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1-4.4-4.3 6.1-.8z" /></svg>);
 export const IFilter = (p: P) => (<svg {...base(p)}><path d="M3 5h18l-7 8v6l-4 2v-8z" /></svg>);
 export const IHeart = (p: P) => (<svg {...base(p)}><path d="M12 20s-7-4.4-9.2-8.6C1.2 8.2 3 5 6.2 5c2 0 3.2 1.1 3.8 2.1.6-1 1.8-2.1 3.8-2.1C17 5 18.8 8.2 17.2 11.4 15 15.6 12 20 12 20z" transform="translate(2 0)" /></svg>);
-export const ICart = (p: P) => (<svg {...base(p)}><circle cx="9" cy="20" r="1.4" /><circle cx="18" cy="20" r="1.4" /><path d="M2.5 3.5h2.6l2.3 11.2a1.6 1.6 0 0 0 1.6 1.3h8.6a1.6 1.6 0 0 0 1.6-1.2l1.6-6.8H6.3" /></svg>);

@@ -1,11 +1,16 @@
 name: Build data & deploy
 
-# Runs on every push and once a day after TCGplayer prices refresh (~20:00 UTC on tcgcsv.com).
+# Runs on every push and three times a day. 22:45 UTC (06:45 Taipei) is after both daily sources publish
+# (TCGplayer prices on tcgcsv.com ~20:00 UTC, Scryfall's Cardmarket prices ~22:00 UTC); the other two runs catch a
+# skipped schedule (GitHub can drop scheduled runs) and pick up Card Kingdom's daytime changes. Each run only rebuilds
+# data: the app files stay identical, so devices don't reload the app.
 on:
   push:
     branches: [main]
   schedule:
-    - cron: '35 21 * * *'
+    - cron: '45 22 * * *'
+    - cron: '45 6 * * *'
+    - cron: '45 14 * * *'
   workflow_dispatch:
 
 permissions:

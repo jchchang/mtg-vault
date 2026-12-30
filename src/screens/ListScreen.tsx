@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ICart, IChart, IChevron, ICopy, IDownload, IEdit, IHand, IList, IMore, IPlus, ISearch, IShield, ITrash, IUpload } from '../components/icons';
+import { IChart, IChevron, ICopy, IDownload, IEdit, IEye, IHand, IList, IMore, IPlus, ISearch, IShield, ITrash, IUpload } from '../components/icons';
 import { ExportSheet, ImportSheet, ListEditSheet } from '../components/ListSheets';
+import { OwnedBadge, OwnedPanel, useOwned } from '../components/Owned';
 import { StorePrices } from '../components/StorePrices';
 import { FINISH_LABEL, VersionList } from '../components/VersionList';
 import { ColorPips, Empty, errorToast, Header, Loading, ManaCost, Sheet, Stepper, toast, Toggle } from '../components/ui';
@@ -11,11 +12,11 @@ import { listColor, useDebounced, useEntriesByList, useListTotals, useNameIndex,
 import { LANG_LABELS, parsePrice } from '../lib/normalize';
 import { formatPaid } from '../lib/prices';
 import { PRICE_SOURCES, type PriceSource, type Pricing } from '../lib/pricing';
-import { navigate, useRoute } from '../lib/router';
+import { infoForName } from '../lib/owned';
+import { navigate, usePaneState, useRoute } from '../lib/router';
 import { cardImage, finishesOf, getCard, getNamed, getPrints, snapFromCard } from '../lib/scryfall';
 import { primaryType } from '../lib/stats';
 import { addCard, copyEntries, deleteEntries, deleteList, duplicateList, setQty, updateEntry, useStore } from '../lib/store';
-import { tcgMassEntryUrl } from '../lib/stores';
 import { BOARDS, type Board, type CardList, CONDITIONS, type Condition, type Entry, FORMATS, type ScryfallCard } from '../lib/types';
 import { AddToListSheet } from './CardScreen';
 import { DeckCheck, DeckStatsPanel, SampleHand } from './DeckPanels';
@@ -65,18 +66,19 @@ export default function ListScreen() {
   const binderIds = useMemo(() => new Set(lists.filter((l) => l.type === 'binder').map((l) => l.id)), [lists]);
   const entries = useMemo(() => (isAll ? [...byList.entries()].filter(([l]) => binderIds.has(l)).flatMap(([, es]) => es) : (byList.get(id) ?? [])), [isAll, byList, id, binderIds]);
   const isDeck = list?.type === 'deck';
-  const [tab, setTab] = useState<'cards' | 'stats' | 'check' | 'hand'>((route.query.get('tab') as 'cards') || 'cards');
-  const [groupBy, setGroupBy] = useState<GroupBy>(isDeck ? 'type' : 'none');
-  const [sortBy, setSortBy] = useState<SortBy>('name');
-  const [filter, setFilter] = useState('');
-  const [missingOnly, setMissingOnly] = useState(false);
+  // kept per screen (and on the device): coming back to this deck shows the same section, filters, sort and open card
+  const [tab, setTab] = usePaneState<'cards' | 'stats' | 'check' | 'hand'>('tab', () => (route.query.get('tab') as 'cards') || 'cards');
+  const [groupPref, setGroupBy] = usePaneState<GroupBy | null>('groupBy', null);
+  const groupBy: GroupBy = groupPref ?? (isDeck ? 'type' : 'none');
+  const [sortBy, setSortBy] = usePaneState<SortBy>('sortBy', 'name');
+  const [filter, setFilter] = usePaneState('filter', '');
+  const [missingOnly, setMissingOnly] = usePaneState('missingOnly', false);
+  const [showOptions, setShowOptions] = usePaneState('showOptions', false);
+  const [selectedId, setSelectedId] = usePaneState<string | null>('selected', null);
   const [menu, setMenu] = useState(false);
   const [editing, setEditing] = useState(false);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [selected, setSelected] = useState<Entry | null>(null);
-  const [showOptions, setShowOptions] = useState(false);
-  useEffect(() => setGroupBy(isDeck ? 'type' : 'none'), [isDeck]);
 
   const deckBoards = useMemo(() => ['main', 'commander'], []);
   const totals = useListTotals(entries, isDeck ? deckBoards : undefined);
@@ -149,9 +151,9 @@ export default function ListScreen() {
   const confirmDelete = async () => {
     if (!window.confirm(`Delete “${list.name}” and its ${totals.cards} cards? This can’t be undone.`)) return;
     try {
+      navigate(isDeck ? 'decks' : 'collection', { replace: true });
       await deleteList(list.id);
       toast('Deleted');
-      navigate(isDeck ? 'decks' : 'collection', { replace: true });
     } catch (e) {
       errorToast(e);
     }
@@ -296,7 +298,16 @@ export default function ListScreen() {
               </div>
               <div className="list">
                 {es.map((e) => (
-                  <EntryRow key={e.id} e={e} missing={missingIds.has(e.id)} showList={isAll} pricing={pricing} badges={badges ? badgesFor(badges, e.name) : null} onOpen={() => setSelected(e)} />
+                  <EntryRow
+                    key={e.id}
+                    e={e}
+                    missing={missingIds.has(e.id)}
+                    showList={isAll}
+                    pricing={pricing}
+                    badges={badges ? badgesFor(badges, e.name) : null}
+                    compact={!isDeck}
+                    onEdit={() => setSelectedId(e.id)}
+                  />
                 ))}
               </div>
             </div>
@@ -320,16 +331,6 @@ export default function ListScreen() {
           <button className="list-row" onClick={() => { setMenu(false); setEditing(true); }}><IEdit className="chev" /> <span className="grow">Edit name{isDeck ? ', format & target bracket' : ''}</span></button>
           <button className="list-row" onClick={() => { setMenu(false); setImporting(true); }}><IUpload className="chev" /> <span className="grow">Import cards into this {list.type}</span></button>
           <button className="list-row" onClick={() => { setMenu(false); setExporting(true); }}><IDownload className="chev" /> <span className="grow">Export (ManaBox CSV / text)</span></button>
-          {isDeck && missing.length ? (
-            <a className="list-row" href={tcgMassEntryUrl(missing)} target="_blank" rel="noopener noreferrer" onClick={() => setMenu(false)}>
-              <ICart className="chev" /> <span className="grow">Buy {missing.reduce((n, e) => n + e.qty, 0)} missing cards on TCGplayer (cart)</span>
-            </a>
-          ) : null}
-          {list.type === 'list' && entries.length ? (
-            <a className="list-row" href={tcgMassEntryUrl(entries)} target="_blank" rel="noopener noreferrer" onClick={() => setMenu(false)}>
-              <ICart className="chev" /> <span className="grow">Buy this list on TCGplayer (cart)</span>
-            </a>
-          ) : null}
           <button className="list-row" onClick={async () => { setMenu(false); try { const nid = await duplicateList(list.id); toast('Duplicated'); navigate(`list/${nid}`); } catch (e) { errorToast(e); } }}><ICopy className="chev" /> <span className="grow">Duplicate</span></button>
           <button className="list-row" style={{ color: '#ff8a8a' }} onClick={() => { setMenu(false); void confirmDelete(); }}><ITrash className="chev" /> <span className="grow">Delete {list.type}</span></button>
         </div>
@@ -337,7 +338,7 @@ export default function ListScreen() {
       <ListEditSheet open={editing} onClose={() => setEditing(false)} list={list} />
       <ImportSheet open={importing} onClose={() => setImporting(false)} list={list} />
       <ExportSheet open={exporting} onClose={() => setExporting(false)} list={isAll ? undefined : list} entries={entries} missing={isDeck ? missing : undefined} />
-      <EntrySheet entry={selected ? (entries.find((x) => x.id === selected.id) ?? null) : null} onClose={() => setSelected(null)} />
+      <EntrySheet entry={selectedId ? (entries.find((x) => x.id === selectedId) ?? null) : null} onClose={() => setSelectedId(null)} />
     </div>
   );
 }
@@ -354,7 +355,8 @@ function EntryRow({
   showList,
   pricing,
   badges,
-  onOpen,
+  compact,
+  onEdit,
 }: {
   e: Entry;
   missing: boolean;
@@ -362,14 +364,16 @@ function EntryRow({
   pricing: Pricing;
   /** bracket badges in Commander decks (null elsewhere: plain Game Changer flag) */
   badges: string[] | null;
-  onOpen: () => void;
+  /** binders and lists: no mana cost; 👁 View (card page) and ✏️ Edit buttons instead */
+  compact: boolean;
+  onEdit: () => void;
 }) {
   const lists = useStore((s) => s.lists);
   const main = pricing.value(e.c, e.finish);
   const second = pricing.second ? pricing.value(e.c, e.finish, pricing.second) : null;
   const cond = CONDITIONS.find((c) => c.value === e.cond)?.short;
-  return (
-    <button className="entry-row" onClick={onOpen}>
+  const body = (
+    <>
       <span className="qty">{e.qty}×</span>
       <img className="thumb" src={e.c.img ? e.c.img.replace('/normal/', '/small/') : ''} alt="" loading="lazy" />
       <div className="grow" style={{ minWidth: 0 }}>
@@ -377,7 +381,7 @@ function EntryRow({
           <span className="nm ellipsis">{e.name}</span>
         </div>
         <div className="meta">
-          <ManaCost cost={e.c.mana.split(' // ')[0]} />
+          {compact ? null : <ManaCost cost={e.c.mana.split(' // ')[0]} />}
           <span>{e.set.toUpperCase()} #{e.cn}</span>
           {e.finish !== 'nonfoil' ? <span className={`badge ${e.finish}`}>{e.finish === 'foil' ? 'Foil' : 'Etched'}</span> : null}
           {cond && cond !== 'NM' ? <span>{cond}</span> : null}
@@ -402,15 +406,38 @@ function EntryRow({
           {pricing.second && second != null ? `${SHORT_TAG[pricing.second]} ${pricing.fmt(second * e.qty)}` : ''}
         </div>
       </div>
-    </button>
+    </>
+  );
+  if (!compact) {
+    return (
+      <button className="entry-row" onClick={onEdit}>
+        {body}
+      </button>
+    );
+  }
+  return (
+    <div className="entry-row split">
+      <button className="entry-main" onClick={onEdit}>
+        {body}
+      </button>
+      <div className="row-icons">
+        <button className="mini-btn" aria-label={`View ${e.name}`} onClick={() => navigate(`card/${e.sid}`)}>
+          <IEye />
+        </button>
+        <button className="mini-btn" aria-label={`Edit ${e.name}`} onClick={onEdit}>
+          <IEdit />
+        </button>
+      </div>
+    </div>
   );
 }
 
 function QuickAdd({ list }: { list: CardList }) {
-  const [q, setQ] = useState('');
+  const [q, setQ] = usePaneState('quickAdd.q', '');
   const [busy, setBusy] = useState(false);
-  const [pick, setPick] = useState<string | null>(null); // name whose versions are being chosen
+  const [pick, setPick] = usePaneState<string | null>('quickAdd.pick', null); // name whose versions are being chosen
   const index = useNameIndex();
+  const owned = useOwned();
   const entries = useStore((s) => s.entries);
   const bracketData = useStore((s) => s.bracketData);
   const dq = useDebounced(q, 100);
@@ -463,6 +490,7 @@ function QuickAdd({ list }: { list: CardList }) {
                 <span className="grow ellipsis">
                   <Highlight text={s} query={q} />
                 </span>
+                <OwnedBadge info={infoForName(owned, s)} />
                 <span className="tiny muted" style={{ flex: 'none' }}>Versions</span>
                 <IChevron style={{ width: 14, height: 14, color: 'var(--text-3)', flex: 'none' }} />
               </button>
@@ -537,6 +565,7 @@ function VersionPickerSheet({ name, list, onClose, onAdded }: { name: string | n
           Choose the version to add to <b style={{ color: 'var(--text-1)' }}>{list.name}</b>
           {prints ? ` · ${prints.length} version${prints.length === 1 ? '' : 's'}` : ''}
         </div>
+        <OwnedPanel oracleId={card ? (card.oracle_id ?? card.id) : undefined} target={list} linkable={false} />
         {impact ? (
           <div className="impact" role="note" data-testid="bracket-impact">
             ⚠ {impact}
@@ -633,7 +662,7 @@ function EntrySheet({ entry, onClose }: { entry: Entry | null; onClose: () => vo
 
       {card ? (
         <div className="panel" style={{ marginTop: 12 }}>
-          <h3 style={{ marginBottom: 4 }}>Prices &amp; where to buy</h3>
+          <h3 style={{ marginBottom: 4 }}>Prices &amp; links</h3>
           <StorePrices card={card} finish={entry.finish} />
         </div>
       ) : null}

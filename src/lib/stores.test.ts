@@ -4,7 +4,7 @@ import cardsJson from './__fixtures__/cards.json';
 import { type BracketData, bracketForEntries, bracketImpact, deckCardBadges, badgesFor, impactText } from './bracket';
 import { PriceDB } from './prices';
 import { formatIn, Pricing, totalsFor } from './pricing';
-import { cardKingdomUrl, cardmarketUrl, ckSlug, dragonShieldUrl, goldfishUrl, StoreDB, type StoreFile, tcgMassEntryUrl, tcgplayerUrl } from './stores';
+import { cardKingdomUrl, cardmarketUrl, ckSlug, dragonShieldUrl, goldfishUrl, scryfallUrl, StoreDB, type StoreFile, tcgplayerUrl } from './stores';
 import type { Entry, ScryfallCard } from './types';
 
 const cards = cardsJson as unknown as ScryfallCard[];
@@ -91,9 +91,9 @@ describe('store links', () => {
     expect(dragonShieldUrl(sld)).toBe('https://mtg.dragonshield.com/card/sld_1_AtraxaPraetorsVoice');
     expect(goldfishUrl({ ...bolt, set_name: "Commander Legends: Battle for Baldur's Gate" }, 'nonfoil')).toBe('https://www.mtggoldfish.com/price/Commander+Legends+Battle+for+Baldurs+Gate/Lightning+Bolt');
   });
-  it('TCGplayer Mass Entry carries every card', () => {
-    const url = tcgMassEntryUrl([{ qty: 1, name: 'Sol Ring' }, { qty: 2, name: 'Fire // Ice' }]);
-    expect(url).toBe('https://www.tcgplayer.com/massentry?productline=Magic&c=1%20Sol%20Ring%7C%7C2%20Fire');
+  it('Scryfall link goes to the printing', () => {
+    expect(scryfallUrl({ set: 'm10', collector_number: '146' })).toBe('https://scryfall.com/card/m10/146');
+    expect(scryfallUrl({ set: 'sld', collector_number: '1074★' })).toBe('https://scryfall.com/card/sld/1074%E2%98%85');
   });
 });
 

@@ -109,7 +109,7 @@ export function ckSlug(s: string): string {
 
 type LinkCard = Pick<ScryfallCard, 'name' | 'set' | 'set_name' | 'set_type' | 'collector_number' | 'tcgplayer_id' | 'tcgplayer_etched_id' | 'cardmarket_id' | 'purchase_uris'>;
 
-export type StoreId = 'tcgplayer' | 'cardkingdom' | 'cardmarket' | 'mtggoldfish' | 'dragonshield';
+export type StoreId = 'tcgplayer' | 'cardkingdom' | 'cardmarket' | 'mtggoldfish' | 'dragonshield' | 'scryfall';
 
 export const STORE_NAMES: Record<StoreId, string> = {
   tcgplayer: 'TCGplayer',
@@ -117,9 +117,10 @@ export const STORE_NAMES: Record<StoreId, string> = {
   cardmarket: 'Cardmarket',
   mtggoldfish: 'MTGGoldfish',
   dragonshield: 'Dragon Shield',
+  scryfall: 'Scryfall',
 };
 
-/** TCGplayer product page (Add to cart there) for the exact printing + finish. */
+/** TCGplayer product page for the exact printing + finish. */
 export function tcgplayerUrl(card: LinkCard, finish: Finish): string {
   const id = finish === 'etched' ? (card.tcgplayer_etched_id ?? card.tcgplayer_id) : card.tcgplayer_id;
   if (!id) return `https://www.tcgplayer.com/search/magic/product?q=${enc(frontName(card.name))}`;
@@ -168,8 +169,7 @@ export function dragonShieldUrl(card: LinkCard): string {
   return `https://mtg.dragonshield.com/card/${card.set}_${card.collector_number}_${name}`;
 }
 
-/** TCGplayer Mass Entry: puts every listed card into a TCGplayer cart in one go. */
-export function tcgMassEntryUrl(items: { qty: number; name: string }[]): string {
-  const lines = items.map((i) => `${i.qty} ${frontName(i.name)}`).join('||');
-  return `https://www.tcgplayer.com/massentry?productline=Magic&c=${enc(lines)}`;
+/** Scryfall card page for the printing: rules text, rulings, legality, every printing. */
+export function scryfallUrl(card: Pick<ScryfallCard, 'set' | 'collector_number'>): string {
+  return `https://scryfall.com/card/${card.set}/${enc(card.collector_number)}`;
 }

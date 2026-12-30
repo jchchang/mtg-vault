@@ -17,11 +17,22 @@ function appVersion(): string {
   }
 }
 
+// The commit's date, not the build time: the same code must build to identical files, otherwise every daily price
+// refresh would look like a new app version and make every device reload the app.
+function appDate(): string {
+  if (process.env.APP_DATE) return process.env.APP_DATE;
+  try {
+    return execSync('git log -1 --format=%cI', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+  } catch {
+    return '';
+  }
+}
+
 export default defineConfig({
   base,
   define: {
     __APP_VERSION__: JSON.stringify(appVersion()),
-    __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+    __APP_DATE__: JSON.stringify(appDate()),
   },
   plugins: [
     react(),
