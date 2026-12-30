@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { IExternal, IFlip, IPlus } from '../components/icons';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { IChevron, IExternal, IFlip, IPlus } from '../components/icons';
 import { OwnedPanel } from '../components/Owned';
 import { StorePrices } from '../components/StorePrices';
 import { FINISH_LABEL, VersionList } from '../components/VersionList';
@@ -52,6 +52,10 @@ export default function CardScreen() {
   const [prints, setPrints] = useState<ScryfallCard[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = usePaneState<'versions' | 'details'>('tab', 'versions');
+  /** Prices & links: closed on every newly opened card page; kept as left while on that page (also after a reload) */
+  const [pricesOpen, setPricesOpen] = usePaneState('pricesOpen', false);
+  const pricesId = useId();
+  const pricing = usePricing();
   const [face, setFace] = useState(0);
   const [addFor, setAddFor] = useState<ScryfallCard | null>(null);
   const [rulings, setRulings] = useState<Ruling[] | null>(null);
@@ -118,6 +122,8 @@ export default function CardScreen() {
   const img = cardImage(card, 'large', face) ?? cardImage(card, 'normal', face);
   const art = cardImage(card, 'art_crop', face);
   const elig = commanderEligibility(card);
+  /** the finish the closed Prices & links row prices (Normal when the printing has it) */
+  const mainFinish = finishesOf(card)[0];
 
   return (
     <div className="screen">
@@ -182,12 +188,29 @@ export default function CardScreen() {
         ))}
       </div>
 
-      <div className="panel" style={{ marginTop: 12 }}>
-        <h3 style={{ marginBottom: 4 }}>Prices &amp; links</h3>
-        <div className="tiny muted" style={{ marginBottom: 4 }}>
-          {card.set_name} · #{card.collector_number}
+      <div className={`panel prices-panel${pricesOpen ? ' open' : ''}`} style={{ marginTop: 12 }}>
+        <h3 className="prices-h">
+          <button type="button" className="prices-head" aria-expanded={pricesOpen} aria-controls={pricesId} onClick={() => setPricesOpen((o) => !o)}>
+            <span className="prices-title">
+              <span>Prices &amp; links</span>
+              <span className="tiny muted ellipsis">
+                {card.set_name} · #{card.collector_number}
+              </span>
+            </span>
+            <span className="prices-main" data-testid="prices-main">
+              <span className="prices-val tnum">{pricing.fmtOf(pricing.value(snapFromCard(card), mainFinish))}</span>
+              <span className="tiny muted">
+                {pricing.label()}
+                {mainFinish !== 'nonfoil' ? ` · ${FINISH_LABEL[mainFinish]}` : ''}
+              </span>
+            </span>
+            <IChevron className="chev" />
+          </button>
+        </h3>
+        {/* the store list (and its Card Kingdom table download) only when opened */}
+        <div id={pricesId} className="prices-body" hidden={!pricesOpen}>
+          {pricesOpen ? <StorePrices card={card} /> : null}
         </div>
-        <StorePrices card={card} />
       </div>
 
       <div className="pills" style={{ marginTop: 16 }}>

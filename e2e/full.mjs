@@ -122,12 +122,40 @@ try {
   const ownedCard = (await page.locator('[data-testid=owned]:visible').innerText()).replace(/\s+/g, ' ');
   await shot(page, 'card-owned');
   ok('card page shows what you already have (copies owned, where, this printing)', /You own 2/.test(ownedCard) && /My Binder · 2/.test(ownedCard) && /this printing: 2/.test(ownedCard), ownedCard);
+  // Prices & links: closed until tapped, the closed row shows the main price; once opened it stays open on this page
+  const pricesHead = page.locator(onScreen('.prices-head'));
+  const closedPrices = {
+    expanded: await pricesHead.getAttribute('aria-expanded'),
+    lists: await page.locator(onScreen('[data-testid=store-prices]')).count(),
+    main: (await page.locator(onScreen('[data-testid=prices-main]')).innerText()).replace(/\s+/g, ' '),
+  };
+  await pricesHead.click();
+  await page.waitForSelector(onScreen('[data-testid=store-prices]'));
+  const storeRows = await page.locator(onScreen('[data-testid=store-prices] .store-row')).count();
+  const openLinks = await page.locator(onScreen('[data-testid=store-prices] a[aria-label^="Open on "]')).count();
+  await shot(page, 'card-prices-open');
+  await tab(page, 'Decks');
+  await tab(page, 'Search');
+  await page.waitForSelector(onScreen('.prices-head'));
+  const keptOpen = await page.locator(onScreen('.prices-head')).getAttribute('aria-expanded');
+  ok(
+    'card page: Prices & links is closed until tapped (the closed row shows the main price); tapped, it lists every store with an Open link and stays open after a tab switch',
+    closedPrices.expanded === 'false' && closedPrices.lists === 0 && /^\$\d[\d,]*\.\d\d TCGplayer Market$/.test(closedPrices.main) && storeRows === 6 && openLinks === 6 && keptOpen === 'true',
+    `closed row: ${closedPrices.main}; opened: ${storeRows} sites, ${openLinks} Open links; after a tab switch: open ${keptOpen}`,
+  );
   await page.getByRole('button', { name: 'Back' }).click();
   const keptQuery = await page.inputValue('input[aria-label="Search cards"]:visible');
   await page.click('input[aria-label="Search cards"]:visible');
   await page.waitForSelector('[role="option"]:visible');
   const ownedSugg = (await page.locator('[role="option"]:visible').first().innerText()).replace(/\s+/g, ' ');
   ok('Back keeps the search text; suggestions mark cards you own', keptQuery === 'sol ring' && /Sol Ring/.test(ownedSugg) && /Own 2/.test(ownedSugg), `"${keptQuery}" · ${ownedSugg}`);
+  // the same card opened again is a new card page: Prices & links starts closed again
+  await page.locator('[role="option"]:visible').first().click();
+  await page.waitForSelector(onScreen('.prices-head'), { timeout: 30000 });
+  const reopenedPrices = await page.locator(onScreen('.prices-head')).getAttribute('aria-expanded');
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.waitForFunction(() => location.hash.startsWith('#/search'));
+  ok('a card page opened again starts with Prices & links closed', reopenedPrices === 'false', `open ${reopenedPrices}`);
 
   // collection totals
   await tab(page, 'Collection');

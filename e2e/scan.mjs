@@ -141,6 +141,8 @@ try {
       title: p.querySelector('.card-title')?.textContent,
       badge: [...p.querySelectorAll('.card-head .badge')].map((b) => b.textContent).join(' | '),
       prices: /Prices & links/.test(p.textContent),
+      pricesClosed: p.querySelector('.prices-head')?.getAttribute('aria-expanded') === 'false' && !p.querySelector('[data-testid="store-prices"]'),
+      mainPrice: p.querySelector('[data-testid="prices-main"]')?.textContent ?? '',
       selected: p.querySelector('.print.selected .cn')?.textContent ?? '',
       note: !!p.querySelector('[data-testid="scan-note"]'),
       tab: document.querySelector('nav.tabbar a.active')?.textContent,
@@ -152,8 +154,8 @@ try {
   });
   ok(
     'a card the camera reads opens its page, as from Search: Sol Ring with C21 #263 picked under Versions, prices and links',
-    cp.hash === `#/card/${sol.id}` && cp.title === 'Sol Ring' && /C21 · #263/.test(cp.badge) && cp.prices && cp.selected === '#263' && !cp.note && cp.tab === 'Scan',
-    `${cp.title} · ${cp.badge} · picked ${cp.selected} · in the ${cp.tab} tab`,
+    cp.hash === `#/card/${sol.id}` && cp.title === 'Sol Ring' && /C21 · #263/.test(cp.badge) && cp.prices && cp.pricesClosed && /\$\d/.test(cp.mainPrice) && cp.selected === '#263' && !cp.note && cp.tab === 'Scan',
+    `${cp.title} · ${cp.badge} · picked ${cp.selected} · Prices & links closed showing ${cp.mainPrice} · in the ${cp.tab} tab`,
   );
   ok('it is also on the Scanned list, once, with its exact printing and price', row0?.sid === sol.id && row0.how === 'printing' && row0.qty === 1 && /\$\d/.test(row0.text), row0?.text);
   await shot('card-page');
