@@ -32,8 +32,8 @@ describe('the scanner’s background worker', () => {
     const b = s.read(picture(), { title: true });
     const [, ra, rb] = w.sent as Extract<ToWorker, { t: 'read' }>[];
     expect(rb.opts).toEqual({ title: true });
-    w.answer({ t: 'read', id: rb.id, read: { ...read, sure: 0.2 }, ms: 5, px: rb.px });
-    w.answer({ t: 'read', id: ra.id, read: { ...read, sure: 0.1 }, ms: 5, px: ra.px });
+    w.answer({ t: 'read', id: rb.id, read: { ...read, sure: 0.2 }, ms: 5 });
+    w.answer({ t: 'read', id: ra.id, read: { ...read, sure: 0.1 }, ms: 5 });
     expect((await a).sure).toBe(0.1);
     expect((await b).sure).toBe(0.2);
     s.close();

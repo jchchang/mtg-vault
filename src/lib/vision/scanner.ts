@@ -7,7 +7,7 @@ import { idbGet, idbSet } from '../idb';
 import type { CardRead, ReadOptions } from './read';
 
 export type ToWorker = { t: 'open'; nets: ArrayBuffer; table: ArrayBuffer } | { t: 'read'; id: number; w: number; h: number; px: ArrayBuffer; opts: ReadOptions };
-export type FromWorker = { t: 'open' } | { t: 'read'; id: number; read: CardRead; ms: number; px: ArrayBuffer } | { t: 'error'; id: number | null; message: string };
+export type FromWorker = { t: 'open' } | { t: 'read'; id: number; read: CardRead; ms: number } | { t: 'error'; id: number | null; message: string };
 
 /** pixels: red, green, blue and opacity, one byte each */
 export interface Shot {

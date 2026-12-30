@@ -130,19 +130,18 @@ try {
   await page.getByRole('button', { name: 'Start camera' }).click();
   await page.waitForSelector('.scan-cam[data-camera="on"]', { timeout: 20000 });
   const t0 = Date.now();
-  await page.waitForSelector('.scan-cam[data-scanner="ready"]', { timeout: 90000 });
-  const liveView = await page.evaluate(() => {
-    const el = document.querySelector('.scan-cam');
-    return { w: el.clientWidth, h: el.clientHeight };
-  });
-  const switches = await page.evaluate(() => [...document.querySelectorAll('.scan-bar [role="switch"]')].map((x) => `${x.getAttribute('aria-label')}=${x.checked}`));
+  // all at once: a moment after the scanner is ready the first card is read, and its page covers the camera
+  const live = await page.waitForFunction(() => {
+    const el = document.querySelector('.scan-cam[data-scanner="ready"]');
+    const switches = [...document.querySelectorAll('.scan-bar [role="switch"]')].map((x) => `${x.getAttribute('aria-label')}=${x.checked}`);
+    return el && { w: el.clientWidth, h: el.clientHeight, guides: document.querySelectorAll('.scan-guide').length, switches: switches.join(', ') };
+  }, null, { timeout: 90000 }).then((h) => h.jsonValue());
   ok(
     'camera starts with the card outline; the scanner loads from this site (no CDN)',
-    (await page.locator('.scan-guide').count()) === 1 && cdn.length === 0 && Math.abs(liveView.h - view.h) <= 2,
-    `scanner ready in ${((Date.now() - t0) / 1000).toFixed(1)} s, camera box ${liveView.w}×${liveView.h}${cdn.length ? `; CDN: ${cdn[0]}` : ''}`,
+    live.guides === 1 && cdn.length === 0 && Math.abs(live.h - view.h) <= 2,
+    `scanner ready in ${((Date.now() - t0) / 1000).toFixed(1)} s, camera box ${live.w}×${live.h}${cdn.length ? `; CDN: ${cdn[0]}` : ''}`,
   );
-  ok('Auto and Open card switches are on by default', switches.join() === 'Read automatically=true,Open each card after reading it=true', switches.join(', '));
-  await shot('camera');
+  ok('Auto and Open card switches are on by default', live.switches === 'Read automatically=true, Open each card after reading it=true', live.switches);
 
   // ---- 4. a card the camera reads opens its page, as from Search ----
   await cardOpen(sol.id, 90000);
@@ -181,6 +180,7 @@ try {
   await onScan();
   const afterBack = await camStates(1200);
   ok('Back returns to the camera at once (no restart)', afterBack === 'on', `camera ${afterBack}`);
+  await shot('camera');
   // the video's next pass: the card leaves the frame for 3 s and comes back
   await cardOpen(sol.id, 30000);
   const q2 = await qtyOf();

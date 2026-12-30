@@ -21,6 +21,7 @@ export interface CameraApi {
   hidden: () => boolean;
 }
 
+/** On iPhones with several lenses Safari takes the combined camera, which changes to the close-up lens by itself. */
 const BACK_CAMERA: MediaStreamConstraints = {
   audio: false,
   video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },

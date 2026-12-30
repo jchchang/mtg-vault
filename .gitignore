@@ -8,3 +8,4 @@ firebase-debug.log
 *.local
 .DS_Store
 e2e/.auth/
+__pycache__/

@@ -119,9 +119,10 @@ December 30, 2026):
 | Typical | 68 of 68 | 68 of 68 | 0.21 s (0.32 s) |
 | Poor | 68 of 68 | 68 of 68 | 0.20 s (0.32 s) |
 
-A harder test takes 1,800 single pictures of 600 printings picked at random, promos and oddities included: 99% right card,
-94% exact version; where the app was certain (89% of them) it was right in 99%. 22 photos from a real iPhone 16 Pro (21
-German cards, 1 English): all 22 cards and exact versions right.
+A harder test (`scripts/scan-train/measure.mjs`) takes 1,800 made-up camera pictures of 600 printings picked at random,
+promos and oddities included, and looks at each only once: 99% right card and never a wrong one, 93% exact version; where
+the app was certain (87% of them) it was right in 99%. 22 photos from a real iPhone 16 Pro (21 German cards, 1 English):
+all 22 cards and exact versions right.
 
 What it can't tell apart, because the cards look the same in Scryfall's pictures: 1993–1997 core sets without a set symbol
 (Revised, Fourth Edition …), Alpha and Beta, prerelease promos since 2021 (Scryfall's pictures don't show their date), and
