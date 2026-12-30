@@ -233,10 +233,13 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 
 /* ---------- search ---------- */
 .suggestions { margin-top: 8px; }
-.suggestion { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 12px; background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left; }
+.suggestion { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 5px 12px; background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left; }
 .suggestion:last-child { border-bottom: 0; }
 .suggestion:active, .suggestion.hl { background: var(--surface-2); }
 .suggestion mark { background: none; color: var(--accent); font-weight: 700; }
+.sugg-name { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.25; }
+.name-thumb { flex: none; width: 36px; aspect-ratio: 488 / 680; border-radius: 3px; overflow: hidden; background: var(--surface-3); }
+.name-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .suggestion .rank { width: 20px; color: var(--text-3); font-size: 12px; text-align: right; flex: none; }
 /* Add card by name: tap the name for versions, the + for a one-tap add of the default printing */
 .suggestion-row { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
@@ -320,7 +323,9 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .group-head .n { color: var(--text-3); font-weight: 600; }
 
 .quick-add { position: relative; margin-bottom: 10px; }
-.dropdown { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 25; background: var(--surface-2); border: 1px solid var(--surface-3); border-radius: 14px; overflow: hidden; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6); }
+/* the list floats over the page; the room under it lets its last row be scrolled clear of the tab bar on a short page */
+.dropdown-float { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 25; padding-bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 16px); pointer-events: none; }
+.dropdown { pointer-events: auto; background: var(--surface-2); border: 1px solid var(--surface-3); border-radius: 14px; overflow: hidden; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6); }
 
 /* ---------- check / bracket ---------- */
 .status-head { display: flex; align-items: center; gap: 12px; }

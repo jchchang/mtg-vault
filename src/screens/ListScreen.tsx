@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { IChart, IChevron, ICopy, IDownload, IEdit, IEye, IHand, IList, IMore, IPlus, ISearch, IShield, ITrash, IUpload } from '../components/icons';
 import { FinishBadge } from '../components/FinishBadge';
 import { ExportSheet, ImportSheet, ListEditSheet } from '../components/ListSheets';
+import { NameThumb } from '../components/NameThumb';
 import { OwnedBadge, OwnedPanel, useOwned } from '../components/Owned';
 import { StorePrices } from '../components/StorePrices';
 import { VersionList } from '../components/VersionList';
@@ -17,7 +18,7 @@ import { infoForName } from '../lib/owned';
 import { navigate, usePaneState, useRoute } from '../lib/router';
 import { cardImage, defaultFinish, finishesOf, getCard, getNamed, getPrints, snapFromCard } from '../lib/scryfall';
 import { primaryType } from '../lib/stats';
-import { addCard, copyEntries, deleteEntries, deleteList, duplicateList, setQty, updateEntry, useStore } from '../lib/store';
+import { addCard, copyEntries, deleteEntries, deleteList, duplicateList, ensureThumbs, setQty, updateEntry, useStore } from '../lib/store';
 import { finishLabel, PLAIN, savedFinishLabel } from '../lib/treatments';
 import { BOARDS, type Board, type CardList, CONDITIONS, type Condition, type Entry, FORMATS, type ScryfallCard } from '../lib/types';
 import { AddToListSheet } from './CardScreen';
@@ -471,6 +472,7 @@ function QuickAdd({ list }: { list: CardList }) {
           placeholder={busy ? 'Adding…' : 'Add card by name'}
           value={q}
           onChange={(e) => setQ(e.target.value)}
+          onFocus={ensureThumbs}
           onKeyDown={(e) => {
             // return opens the versions of the best match (the + on a suggestion is the one-tap add)
             if (e.key === 'Enter' && suggestions[0]) setPick(suggestions[0]);
@@ -483,23 +485,26 @@ function QuickAdd({ list }: { list: CardList }) {
         />
       </div>
       {suggestions.length && q ? (
-        <div className="dropdown" role="listbox" aria-label="Matching cards">
-          {suggestions.map((s) => (
-            <div key={s} className="suggestion-row">
-              {/* tap the name → choose the exact version with prices */}
-              <button className="suggestion" role="option" aria-selected={false} onClick={() => setPick(s)}>
-                <span className="grow ellipsis">
-                  <Highlight text={s} query={q} />
-                </span>
-                <OwnedBadge info={infoForName(owned, s)} />
-                <span className="tiny muted" style={{ flex: 'none' }}>Versions</span>
-                <IChevron style={{ width: 14, height: 14, color: 'var(--text-3)', flex: 'none' }} />
-              </button>
-              <button className="quick-btn" aria-label={`Quick add ${s}`} disabled={busy} onClick={() => add(s)}>
-                <IPlus style={{ width: 18, height: 18 }} />
-              </button>
-            </div>
-          ))}
+        <div className="dropdown-float">
+          <div className="dropdown" role="listbox" aria-label="Matching cards">
+            {suggestions.map((s) => (
+              <div key={s} className="suggestion-row">
+                {/* tap the name → choose the exact version with prices */}
+                <button className="suggestion" role="option" aria-selected={false} onClick={() => setPick(s)}>
+                  <NameThumb name={s} />
+                  <span className="grow sugg-name">
+                    <Highlight text={s} query={q} />
+                  </span>
+                  <OwnedBadge info={infoForName(owned, s)} />
+                  <span className="tiny muted" style={{ flex: 'none' }}>Versions</span>
+                  <IChevron style={{ width: 14, height: 14, color: 'var(--text-3)', flex: 'none' }} />
+                </button>
+                <button className="quick-btn" aria-label={`Quick add ${s}`} disabled={busy} onClick={() => add(s)}>
+                  <IPlus style={{ width: 18, height: 18 }} />
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       ) : null}
       <VersionPickerSheet

@@ -21,12 +21,13 @@ import {
 } from 'firebase/firestore';
 import { useSyncExternalStore } from 'react';
 import type { BracketData } from './bracket';
-import { type DataMeta, loadBracketData, loadMeta, loadPriceDB, loadStoreDB, loadTreatmentDB } from './data';
+import { type DataMeta, loadBracketData, loadMeta, loadPriceDB, loadStoreDB, loadThumbDB, loadTreatmentDB } from './data';
 import { auth, db } from './firebase';
 import type { PriceDB } from './prices';
 import { CURRENCIES, type Currency, PRICE_SOURCE_ORDER, type PriceSource } from './pricing';
 import type { StoreDB } from './stores';
 import { defaultFinish, snapFromCard } from './scryfall';
+import type { ThumbDB } from './thumbs';
 import type { TreatmentDB } from './treatments';
 import type { Board, CardList, Condition, Entry, Finish, ListType, ScryfallCard } from './types';
 
@@ -62,6 +63,8 @@ export interface AppState {
   storeDb: StoreDB | null;
   /** special finishes, for cards saved before they carried theirs */
   treatments: TreatmentDB | null;
+  /** pictures for the type-ahead lists; loaded when a search box is first used */
+  thumbs: ThumbDB | null;
   bracketData: BracketData | null;
   meta: DataMeta | null;
   dataLoading: boolean;
@@ -117,6 +120,7 @@ let state: AppState = {
   priceDb: null,
   storeDb: null,
   treatments: null,
+  thumbs: null,
   bracketData: null,
   meta: null,
   dataLoading: true,
@@ -170,6 +174,14 @@ export function ensureStoreDb() {
     .finally(() => {
       if (!state.storeDb) storeLoad = null; // allow a retry later (e.g. back online)
     });
+}
+
+let thumbLoad: Promise<void> | null = null;
+/** Loads the picture table for the type-ahead lists (≈0.7 MB, cached on the device) when a search box is first used. */
+export function ensureThumbs() {
+  thumbLoad ??= loadThumbDB((thumbs) => set({ thumbs })).catch(() => {
+    thumbLoad = null; // try again at the next use (e.g. back online)
+  });
 }
 
 // ---------------- auth + sync ----------------

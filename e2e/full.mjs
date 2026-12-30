@@ -198,7 +198,19 @@ try {
   // Add card by name inside the binder → choose the exact version from the same list (with prices) as the card page
   await page.fill('input[aria-label="Add card by name"]:visible', 'lightning bolt');
   await page.waitForSelector('.dropdown:visible .suggestion-row');
+  const dropPictures = await page
+    .waitForFunction(() => { const r = [...document.querySelectorAll('.pane:not([hidden]) .dropdown .suggestion-row')]; return r.length > 0 && r.every((x) => x.querySelector('.name-thumb img')?.naturalWidth > 0) ? r.length : false; }, null, { timeout: 20000 })
+    .then((h) => h.jsonValue(), () => 0);
   await shot(page, 'quick-add-dropdown');
+  // this binder is short: the list floats over the end of the page, and its last row must still come clear of the tab bar
+  const lastRow = await page.evaluate(() => {
+    window.scrollTo(0, 1e6);
+    const row = [...document.querySelectorAll('.pane:not([hidden]) .dropdown .suggestion-row')].at(-1).getBoundingClientRect();
+    const bar = document.querySelector('nav.tabbar').getBoundingClientRect();
+    window.scrollTo(0, 0);
+    return { bottom: Math.round(row.bottom), tabBar: Math.round(bar.top) };
+  });
+  ok('Add card by name: every suggestion shows a picture of the card, and the last one can be scrolled clear of the tab bar', dropPictures > 0 && lastRow.bottom <= lastRow.tabBar, `${dropPictures} suggestions with pictures; last row ends at ${lastRow.bottom}, tab bar starts at ${lastRow.tabBar}`);
   await page.locator('.dropdown:visible .suggestion', { hasText: 'Lightning Bolt' }).first().click();
   await page.waitForFunction(() => document.querySelectorAll('.sheet .print').length > 20, null, { timeout: 30000 });
   const pickRows = (await page.locator('.sheet .print').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));

@@ -8,6 +8,7 @@
  *                 Cardmarket trend prices (Scryfall bulk data), keyed by TCGplayer product id
  *   treatments.json  Special finishes (surge foil, textured foil, …) by TCGplayer product id (Scryfall bulk data),
  *                 for cards saved before the app stored them
+ *   thumbs.bin    Which picture belongs to a card name, for the type-ahead lists (Scryfall bulk data)
  *   bracket.json  Commander bracket inputs: Game Changers, mass land denial, extra turns,
  *                 tutors (Scryfall Tagger) and two-card combos (Commander Spellbook)
  *   meta.json     Timestamps + counts + Bank of Taiwan exchange rates, polled by the app to know when to refresh
@@ -22,7 +23,8 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { Readable } from 'node:stream';
 import { createGunzip } from 'node:zlib';
-import { buildTreatments } from './lib/catalog.mjs';
+import { ThumbDB } from '../src/lib/thumbs.ts';
+import { buildThumbs, buildTreatments } from './lib/catalog.mjs';
 import { buildStoreTable, encodeStoreTable, parseBotRates } from './lib/stores.mjs';
 
 const args = Object.fromEntries(
@@ -261,6 +263,22 @@ async function buildTreatmentFile() {
   return file;
 }
 
+async function buildThumbFile() {
+  const { json: info } = await fetchJson('https://api.scryfall.com/bulk-data/oracle-cards');
+  const cards = [];
+  for await (const c of scryfallBulkCards(info)) cards.push({ id: c.id, name: c.name, layout: c.layout, set_type: c.set_type });
+  if (cards.length < 30000) throw new Error(`Suspiciously few Scryfall card names: ${cards.length}`);
+  return buildThumbs(cards);
+}
+
+async function fetchThumbFile(url) {
+  const res = await fetch(url, { headers: { 'User-Agent': UA } });
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+  const file = await res.arrayBuffer();
+  new ThumbDB(file); // throws if it isn't the table
+  return file;
+}
+
 async function buildStores() {
   const { cards, updated: bulkUpdated } = await loadPrintings();
   const { json: ck } = await fetchJson('https://api.cardkingdom.com/api/v2/pricelist', { timeoutMs: 180000 });
@@ -307,7 +325,7 @@ async function buildFx() {
  * Builds one file, or takes the copy that is live now when a source is down. `empty` is for a file the app can do
  * without: used when it isn't live yet either (the first deploy of a new file), instead of failing the whole build.
  */
-async function withFallback(name, builder, { empty } = {}) {
+async function withFallback(name, builder, { empty, read = async (url) => (await fetchJson(url)).json } = {}) {
   try {
     const t0 = Date.now();
     const data = await builder();
@@ -319,7 +337,7 @@ async function withFallback(name, builder, { empty } = {}) {
     const url = `${FALLBACK.replace(/\/$/, '')}/${name}`;
     console.log(`  → using previously deployed ${url}`);
     try {
-      return { data: (await fetchJson(url)).json, fresh: false };
+      return { data: await read(url), fresh: false };
     } catch (e2) {
       if (!empty) throw e2;
       console.error(`  ✗ no deployed copy (${e2.message}): shipping an empty ${name}`);
@@ -341,17 +359,19 @@ async function main() {
       return { ...json.fx, fresh: false };
     }
   };
-  const [prices, bracket, stores, treatments, fx] = await Promise.all([
+  const [prices, bracket, stores, treatments, thumbs, fx] = await Promise.all([
     withFallback('prices.json', buildPrices),
     withFallback('bracket.json', buildBracket),
     withFallback('stores.json', buildStores),
     withFallback('treatments.json', buildTreatmentFile, { empty: { v: 1, updated: new Date().toISOString(), tags: [], r: [] } }),
+    withFallback('thumbs.bin', buildThumbFile, { empty: new ArrayBuffer(0), read: fetchThumbFile }),
     fxBuilder(),
   ]);
   await writeFile(path.join(OUT, 'prices.json'), JSON.stringify(prices.data));
   await writeFile(path.join(OUT, 'bracket.json'), JSON.stringify(bracket.data));
   await writeFile(path.join(OUT, 'stores.json'), JSON.stringify(stores.data));
   await writeFile(path.join(OUT, 'treatments.json'), JSON.stringify(treatments.data));
+  await writeFile(path.join(OUT, 'thumbs.bin'), new Uint8Array(thumbs.data));
   const meta = {
     v: 1,
     built: new Date().toISOString(),
@@ -364,6 +384,7 @@ async function main() {
     },
     fx,
     treatments: { updated: treatments.data.updated, fresh: treatments.fresh, count: treatments.data.r.length / 2 },
+    thumbs: { fresh: thumbs.fresh, bytes: thumbs.data.byteLength },
     bracket: {
       updated: bracket.data.updated,
       fresh: bracket.fresh,

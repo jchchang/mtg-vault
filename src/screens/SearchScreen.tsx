@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { IChevron, ISearch, IX } from '../components/icons';
+import { NameThumb } from '../components/NameThumb';
 import { OwnedBadge, useOwned } from '../components/Owned';
 import { Empty, Loading } from '../components/ui';
 import { searchNames } from '../lib/fuzzy';
@@ -7,6 +8,7 @@ import { useDebounced, useLocalStorage, useNameIndex, usePricing } from '../lib/
 import { infoForName } from '../lib/owned';
 import { navigate, usePaneState, useRoute } from '../lib/router';
 import { autocomplete, cardImage, finishesOf, searchCards, snapFromCard } from '../lib/scryfall';
+import { ensureThumbs } from '../lib/store';
 import type { ScryfallCard } from '../lib/types';
 
 type Mode = 'name' | 'text' | 'type' | 'advanced';
@@ -61,6 +63,7 @@ export default function SearchScreen() {
   const pricing = usePricing();
   const dq = useDebounced(q, 120);
   const inputRef = useRef<HTMLInputElement>(null);
+  const hideList = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const localSuggestions = mode === 'name' && index && dq.trim().length >= 1 ? searchNames(index, dq, 10) : [];
   useEffect(() => {
@@ -141,8 +144,14 @@ export default function SearchScreen() {
             aria-label="Search cards"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setTimeout(() => setFocused(false), 180)}
+            onFocus={() => {
+              clearTimeout(hideList.current); // focus went away only for a moment (a tap on ✕)
+              setFocused(true);
+              ensureThumbs();
+            }}
+            onBlur={() => {
+              hideList.current = setTimeout(() => setFocused(false), 180);
+            }}
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') setHl((h) => Math.min(suggestions.length - 1, h + 1));
               if (e.key === 'ArrowUp') setHl((h) => Math.max(-1, h - 1));
@@ -175,7 +184,8 @@ export default function SearchScreen() {
               onClick={() => openName(s)}
             >
               <span className="rank">{i + 1}</span>
-              <span className="grow ellipsis">
+              <NameThumb name={s} />
+              <span className="grow sugg-name">
                 <Highlight text={s} query={q} />
               </span>
               <OwnedBadge info={infoForName(owned, s)} />

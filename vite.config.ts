@@ -117,6 +117,17 @@ export default defineConfig({
             },
           },
           {
+            // the small pictures in the type-ahead lists (the only card images requested with CORS): a cache of their
+            // own, so typing card names doesn't push out the pictures of the collection
+            urlPattern: ({ url, request }) => url.hostname === 'cards.scryfall.io' && request.mode === 'cors',
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'name-thumbs',
+              expiration: { maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 60 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+          {
             urlPattern: ({ url }) => url.hostname === 'cards.scryfall.io',
             handler: 'CacheFirst',
             options: {
