@@ -1,31 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { buildNameIndex } from './fuzzy';
 import {
-  band,
   bestTitle,
   boxBlur3,
   CAMERA_HOLD_MS,
   type CameraInputs,
   cameraRuns,
   cameraWanted,
-  clampRect,
-  codeDistance,
-  findCollectorNumber,
-  guardStep,
+  greyFile,
   guideRect,
   looksInverted,
   matchTitle,
-  NEW_GUARD,
   nextCameraHold,
-  parseCollectorInfo,
-  pickPrinting,
   prepPixels,
-  readInfoText,
-  resolveSetCode,
-  type ScanGuard,
-  TITLE_BAND,
+  sureName,
   titleCandidates,
-  viewToSource,
 } from './scan';
 
 const index = buildNameIndex([
@@ -139,142 +128,13 @@ describe('matchTitle: the card name in an OCR line', () => {
   });
 });
 
-const sets = new Set(['c21', 'mkm', 'm15', 'blb', 'neo', 'dsk', '2xm', 'sld', 'one']);
-
-describe('parseCollectorInfo: set code and collector number from the info lines', () => {
-  it('reads Commander-style "263 U / C21 • EN" (real OCR output)', () => {
-    expect(parseCollectorInfo('eo eect rt A err ee\n263     u\nC21 « EN » MIKE BIEREK', sets)).toEqual({ set: 'c21', cn: '263' });
-    expect(parseCollectorInfo('A\n263     U\nC21 EN MIKE BIEREK', sets)).toEqual({ set: 'c21', cn: '263' });
-  });
-
-  it('reads 2023+ "U 0213 / MKM • EN" (real OCR output)', () => {
-    expect(parseCollectorInfo('U 0213\nMKM «EN % FILIP BURBURAN            i', sets)).toEqual({ set: 'mkm', cn: '213' });
-  });
-
-  it('reads 2014–2022 "146/269 C / M15 • EN"', () => {
-    expect(parseCollectorInfo('146/269 C\nM15 • EN John Avon', sets)).toEqual({ set: 'm15', cn: '146' });
-    expect(parseCollectorInfo('146 / 269 C\nM15 * EN', sets)).toEqual({ set: 'm15', cn: '146' });
-  });
-
-  it('fixes characters OCR confuses', () => {
-    expect(parseCollectorInfo('146/269 C\nMIS • EN', sets)).toEqual({ set: 'm15', cn: '146' });
-    expect(parseCollectorInfo('R 0O26\nBLB*EN', sets)).toEqual({ set: 'blb', cn: '26' });
-    expect(parseCollectorInfo('U 0213\nMKMEN FILIP', sets)).toEqual({ set: 'mkm', cn: '213' });
-  });
-
-  it('returns what it could read', () => {
-    expect(parseCollectorInfo('MKM • EN', sets)).toEqual({ set: 'mkm' });
-    expect(parseCollectorInfo('263 U\nXYZ • EN', sets)).toEqual({});
-    expect(parseCollectorInfo('', sets)).toEqual({});
-    expect(parseCollectorInfo('Sol Ring\nArtifact', sets)).toEqual({});
-  });
-
-  it('findCollectorNumber handles each layout', () => {
-    expect(findCollectorNumber('263     U')).toBe('263');
-    expect(findCollectorNumber('U 0213')).toBe('213');
-    expect(findCollectorNumber('146/269 R')).toBe('146');
-    expect(findCollectorNumber('0213')).toBe('213');
-    expect(findCollectorNumber('A')).toBeNull();
-  });
-
-  it('resolveSetCode only returns known sets', () => {
-    expect(resolveSetCode('MIS', sets)).toBe('m15');
-    expect(resolveSetCode('C2I', sets)).toBe('c21');
-    expect(resolveSetCode('ZXM', sets)).toBe('2xm');
-    expect(resolveSetCode('0NE', sets)).toBe('one');
-    expect(resolveSetCode('XYZ', sets)).toBeNull();
-    expect(resolveSetCode('AB', sets)).toBeNull();
-  });
-});
-
-describe('readInfoText + pickPrinting: the exact printing among the card\'s printings', () => {
-  const prints = [
-    { set: 'blb', collector_number: '8', id: 'blb-8' },
-    { set: 'blb', collector_number: '300', id: 'blb-300' },
-    { set: 'ble', collector_number: '12', id: 'ble-12' },
-    { set: 'c21', collector_number: '263', id: 'c21-263' },
-    { set: 'cmm', collector_number: '410', id: 'cmm-410' },
-    { set: 'm15', collector_number: '146', id: 'm15-146' },
-  ];
-
-  it('reads the code candidates and the number', () => {
-    expect(readInfoText('end of turn.\nC 0008\nBLE « EN wo lustysa Duna')).toEqual({ codes: ['BLE'], cn: '8' });
-    expect(readInfoText('263     U\nC21 « EN » MIKE BIEREK')).toEqual({ codes: ['C21'], cn: '263' });
-    expect(readInfoText('Sol Ring')).toEqual({ codes: [] });
-  });
-
-  it('a misread set code still finds the printing when the number agrees (real OCR: BLB read as BLE)', () => {
-    expect(pickPrinting(prints, { codes: ['BLE'], cn: '8' })).toEqual({ print: prints[0], how: 'printing' });
-  });
-
-  it('exact code + number', () => {
-    expect(pickPrinting(prints, { codes: ['C21'], cn: '263' })?.print.id).toBe('c21-263');
-    expect(pickPrinting(prints, { codes: ['M15'], cn: '146' })?.how).toBe('printing');
-  });
-
-  it('only one of them: partial', () => {
-    expect(pickPrinting(prints, { codes: ['CMM'] })).toEqual({ print: prints[4], how: 'partial' });
-    expect(pickPrinting(prints, { codes: [], cn: '263' })).toEqual({ print: prints[3], how: 'partial' });
-    // the set is right but the number was misread: the nearest number in that set
-    expect(pickPrinting(prints, { codes: ['BLB'], cn: '9' })).toEqual({ print: prints[0], how: 'partial' });
-    // no number: the set's regular printing (lowest number), not a later variant
-    expect(pickPrinting([prints[1], prints[0]], { codes: ['BLB'] })?.print.id).toBe('blb-8');
-    // two easily confused characters still count as the code: "MIS" is M15
-    expect(pickPrinting(prints, { codes: ['MIS'], cn: '146' })).toEqual({ print: prints[5], how: 'printing' });
-  });
-
-  it('nothing usable: null (the default printing is used)', () => {
-    expect(pickPrinting(prints, { codes: [] })).toBeNull();
-    expect(pickPrinting(prints, { codes: ['XYZ'], cn: '999' })).toBeNull();
-    expect(pickPrinting([], { codes: ['C21'], cn: '263' })).toBeNull();
-  });
-
-  it('codeDistance', () => {
-    expect(codeDistance('C21', 'c21')).toBe(0);
-    expect(codeDistance('BLE', 'blb')).toBe(0.5);
-    expect(codeDistance('MIS', 'm15')).toBe(1);
-    expect(codeDistance('XYZ', 'm15')).toBe(9);
-    expect(codeDistance('M1S', 'm15')).toBe(0.5);
-    expect(codeDistance('CMX', 'cmm')).toBe(1);
-    expect(codeDistance('C2', 'c21')).toBe(1);
-  });
-});
-
-describe('guardStep: when a camera read is a new card', () => {
-  const run = (reads: ({ name: string; score: number } | null)[], g: ScanGuard = NEW_GUARD) => {
-    const added: string[] = [];
-    for (const r of reads) {
-      const step = guardStep(g, r);
-      g = step.guard;
-      if (step.add && r) added.push(r.name);
-    }
-    return { added, guard: g };
-  };
-  const sol = { name: 'Sol Ring', score: 1 };
-  const kraul = { name: 'Kraul Whipcracker', score: 1 };
-
-  it('adds a short name after two reads, a long exact name at once', () => {
-    expect(run([sol]).added).toEqual([]);
-    expect(run([sol, sol]).added).toEqual(['Sol Ring']);
-    expect(run([kraul]).added).toEqual(['Kraul Whipcracker']);
-    expect(run([{ name: 'Kraul Whipcracker', score: 0.8 }]).added).toEqual([]);
-  });
-
-  it('adds a card once while it stays in front of the camera', () => {
-    expect(run([kraul, kraul, kraul, null, kraul]).added).toEqual(['Kraul Whipcracker']);
-  });
-
-  it('adds the same card again after it left the camera (a second copy)', () => {
-    expect(run([kraul, null, null, kraul]).added).toEqual(['Kraul Whipcracker', 'Kraul Whipcracker']);
-    expect(run([sol, sol, null, null, sol, sol]).added).toEqual(['Sol Ring', 'Sol Ring']);
-  });
-
-  it('adds a different card without waiting', () => {
-    expect(run([kraul, sol, sol]).added).toEqual(['Kraul Whipcracker', 'Sol Ring']);
-  });
-
-  it('needs two reads in a row of the same name', () => {
-    expect(run([sol, { name: 'Sol Talisman', score: 0.8 }, sol]).added).toEqual([]);
+describe('sureName: when one reading of a title is enough', () => {
+  it('a long name read exactly; not a short one (it may be a part of another), not one with errors', () => {
+    expect(sureName({ name: 'Kraul Whipcracker', score: 1, text: '' })).toBe(true);
+    expect(sureName({ name: 'Delver of Secrets // Insectile Aberration', score: 0.98, text: '' })).toBe(true);
+    expect(sureName({ name: 'Sol Ring', score: 1, text: '' })).toBe(false);
+    expect(sureName({ name: 'Fire // Ice of a Long Name', score: 1, text: '' })).toBe(false); // the title says only "Fire"
+    expect(sureName({ name: 'Kraul Whipcracker', score: 0.9, text: '' })).toBe(false);
   });
 });
 
@@ -344,21 +204,6 @@ describe('geometry', () => {
     expect(g.x).toBeCloseTo((390 - g.w) / 2);
   });
 
-  it('viewToSource undoes object-fit: cover', () => {
-    // portrait 1080×1920 camera in a 390×520 view: scaled to 390×693, top and bottom cut off
-    const r = viewToSource({ x: 0, y: 0, w: 390, h: 520 }, { w: 390, h: 520 }, { w: 1080, h: 1920 });
-    expect(r.x).toBeCloseTo(0);
-    expect(r.w).toBeCloseTo(1080);
-    expect(r.y).toBeCloseTo((1920 - (520 * 1080) / 390) / 2);
-    expect(r.h).toBeCloseTo((520 * 1080) / 390);
-  });
-
-  it('band and clampRect', () => {
-    const t = band({ x: 100, y: 200, w: 630, h: 880 }, TITLE_BAND);
-    expect(t.y).toBeCloseTo(200 - 0.03 * 880);
-    expect(t.w).toBeCloseTo(1.04 * 630);
-    expect(clampRect({ x: -10, y: -5, w: 50, h: 50 }, { w: 30, h: 100 })).toEqual({ x: 0, y: 0, w: 30, h: 45 });
-  });
 });
 
 describe('pixels for OCR', () => {
@@ -383,19 +228,29 @@ describe('pixels for OCR', () => {
     expect(b.reduce((s, v) => s + v, 0)).toBeCloseTo(81, 0);
   });
 
-  it('flattening turns the black border white but keeps the stroke dark', () => {
-    const plain = prepPixels(img, w, h, { invert: false, flatten: false });
-    const flat = prepPixels(img, w, h, { invert: false, flatten: true });
-    const at = (a: Uint8ClampedArray, x: number, y: number) => a[y * w + x];
-    expect(at(plain, 60, 3)).toBeLessThan(40); // border stays black without flattening
-    expect(at(flat, 60, 3)).toBeGreaterThan(200); // ... and turns white with it
-    expect(at(flat, 60, 23)).toBeLessThan(120); // the stroke stays dark
-    expect(at(flat, 60, 32)).toBeGreaterThan(200); // the plate is white
+  it('the black border turns light, the stroke stays dark', () => {
+    const px = prepPixels(img, w, h, false);
+    const at = (x: number, y: number) => px[y * w + x];
+    expect(at(60, 23)).toBeLessThan(100);
+    expect(at(60, 3)).toBeGreaterThan(170);
+    expect(at(60, 32)).toBeGreaterThan(200); // the plate
+  });
+
+  it('light text on dark comes out dark on white when inverted', () => {
+    const px = prepPixels(img.map((v) => 255 - v), w, h, true);
+    expect(px[23 * w + 60]).toBeLessThan(120);
+    expect(px[32 * w + 60]).toBeGreaterThan(200);
   });
 
   it('looksInverted: light text on a dark ground', () => {
     const dark = new Uint8Array(w * h).map((_, i) => (Math.floor(i / w) === 20 && i % 7 === 0 ? 230 : 25));
-    expect(looksInverted(dark, w, h)).toBe(true);
-    expect(looksInverted(img, w, h, 0.5)).toBe(false);
+    expect(looksInverted(dark)).toBe(true);
+    expect(looksInverted(img)).toBe(false);
+  });
+
+  it('greyFile: the picture with a header the text reader knows', () => {
+    const f = greyFile([0, 128, 255, 7, 8, 9], 3, 2);
+    expect(new TextDecoder().decode(f.slice(0, 11))).toBe('P5\n3 2\n255\n');
+    expect([...f.slice(11)]).toEqual([0, 128, 255, 7, 8, 9]);
   });
 });

@@ -131,6 +131,24 @@ export async function getCard(id: string): Promise<ScryfallCard> {
   }
 }
 
+/** by "set/number": the scanner asks early and again once it is sure */
+const printingCache = new Map<string, Promise<ScryfallCard>>();
+
+/** One printing by set code and collector number (not in the slow lane of searches and names). */
+export function getPrinting(set: string, cn: string): Promise<ScryfallCard> {
+  const key = `${set}/${cn}`;
+  let hit = printingCache.get(key);
+  if (!hit) {
+    hit = sf<ScryfallCard>(`/cards/${encodeURIComponent(set)}/${encodeURIComponent(cn)}`).then((c) => {
+      remember(c);
+      return c;
+    });
+    printingCache.set(key, hit);
+    hit.catch(() => printingCache.delete(key));
+  }
+  return hit;
+}
+
 /** name lookups are rate-limited (2 per second): the same name is looked up once per session */
 const namedCache = new Map<string, Promise<ScryfallCard>>();
 

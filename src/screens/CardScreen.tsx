@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { IChevron, IExternal, IFlip, IPlus } from '../components/icons';
 import { OwnedPanel } from '../components/Owned';
+import { pickScanned, ScanNote } from '../components/ScanNote';
 import { StorePrices } from '../components/StorePrices';
 import { VersionList } from '../components/VersionList';
 import { Empty, errorToast, Header, Loading, ManaCost, RulesText, Sheet, Stepper, toast, Toggle } from '../components/ui';
@@ -64,8 +65,13 @@ export default function CardScreen() {
 
   const byName = route.params[0] === 'name';
   const key = byName ? route.params[1] : route.params[0];
-  /** opened by the Scan tab: how its printing was found (picking another version drops it) */
+  /** opened by the Scan tab without being certain of the version, and the row of its list that picking one changes */
   const scanHow = route.query.get('scan');
+  const scanRow = route.query.get('row');
+  const showVersion = (p: ScryfallCard) => {
+    if (scanRow) pickScanned(scanRow, p);
+    navigate(`card/${p.id}`, { replace: true });
+  };
 
   useEffect(() => {
     let alive = true;
@@ -162,13 +168,7 @@ export default function CardScreen() {
         </div>
       </div>
 
-      {scanHow === 'name' || scanHow === 'partial' ? (
-        <div className="scan-note" role="note" data-testid="scan-note">
-          {scanHow === 'name'
-            ? 'Scanned by name only: the set and number weren’t read. Pick your printing under Versions.'
-            : 'The set or number was only partly read. Check this is your printing under Versions.'}
-        </div>
-      ) : null}
+      {scanHow === 'name' || scanHow === 'partial' ? <ScanNote how={scanHow} rowKey={scanRow} card={card} prints={prints} onPick={showVersion} /> : null}
 
       <OwnedPanel oracleId={card.oracle_id ?? card.id} sid={card.id} />
 
@@ -225,7 +225,7 @@ export default function CardScreen() {
       </div>
 
       {tab === 'versions' ? (
-        <VersionList prints={prints} selectedId={card.id} onAdd={setAddFor} onSelect={(p) => navigate(`card/${p.id}`, { replace: true })} />
+        <VersionList prints={prints} selectedId={card.id} onAdd={setAddFor} onSelect={showVersion} />
       ) : (
         <div style={{ marginTop: 12 }}>
           <div className="panel">
@@ -288,12 +288,15 @@ export function AddToListSheet({
   onClose,
   defaultListId,
   defaultQty,
+  defaultFinish: startFinish,
   onAdded,
 }: {
   card: ScryfallCard | null;
   onClose: () => void;
   /** quantity to start with (e.g. copies scanned) */
   defaultQty?: number;
+  /** finish to start with (e.g. the one the scanner saw) */
+  defaultFinish?: Finish;
   /** list to preselect (e.g. the binder/deck the user is adding from) */
   defaultListId?: string;
   /** called after a successful add, before onClose (onClose alone also means "cancelled") */
@@ -326,7 +329,7 @@ export function AddToListSheet({
   useEffect(() => {
     if (!card) return;
     setQty(defaultQty && defaultQty > 0 ? defaultQty : 1);
-    setFinish(defaultFinish(card));
+    setFinish(startFinish ?? defaultFinish(card));
     setCond(settings.defaultCondition);
     setLang(settings.defaultLang);
     setPrice('');

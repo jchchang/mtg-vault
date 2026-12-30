@@ -71,6 +71,8 @@ try {
   // ---- 2. a camera video: Sol Ring (C21 #263) inside the outline for 8 s, then an empty table for 3 s (looped) ----
   const sol = await cardImage('c21/263', `${out}/sol-ring.jpg`);
   const kraul = await cardImage('mkm/213', `${out}/kraul.jpg`);
+  const ring = await cardImage('ltr/791', `${out}/ring.jpg`); // the surge foil version of #690: same picture, other number
+  const bolt = await cardImage('4ed/208', `${out}/bolt.jpg`); // no set symbol, no number: looks like the older printings
   const src = { w: 720, h: 1280 };
   const r = viewToSource(guideRect(view), view, src);
   const geom = `${Math.round(r.w)}x${Math.round(r.h)}+${Math.round(r.x)}+${Math.round(r.y)}`;
@@ -78,8 +80,14 @@ try {
   execFileSync('convert', ['-size', `${src.w}x${src.h}`, 'xc:#3b332c', `${out}/frame-empty.png`]);
   // camera noise, new in every frame as in a real camera: one still noisy picture in a loop could stay unreadable forever
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-loop', '1', '-t', '8', '-i', `${out}/frame-card.png`, '-loop', '1', '-t', '3', '-i', `${out}/frame-empty.png`, '-filter_complex', '[0:v][1:v]concat=n=2:v=1,fps=5,noise=alls=9:allf=t,format=yuv420p', `${out}/camera.y4m`]);
-  // a phone photo of a card on a table: smaller, turned 2°, soft, JPEG
-  execFileSync('convert', [`${out}/kraul.jpg`, '-resize', '60%', '-background', '#4a4038', '-rotate', '2', '-gravity', 'center', '-extent', '135%x120%', '-blur', '0x0.6', '-quality', '75', `${out}/kraul-photo.jpg`]);
+  // phone photos of cards on a table: turned 2°, soft, JPEG; one card is small in its photo, one photo lies on its side
+  const photo = (name, around, ...more) => execFileSync('convert', [`${out}/${name}.jpg`, '-background', '#4a4038', '-rotate', '2', '-gravity', 'center', '-extent', around, ...more, '-blur', '0x0.6', '-quality', '80', `${out}/${name}-photo.jpg`]);
+  photo('kraul', '190%x170%');
+  photo('ring', '135%x120%', '-rotate', '90');
+  photo('bolt', '135%x120%');
+  // the art and the rules text covered (glare, a finger): only the title and the small print are left
+  execFileSync('convert', [`${out}/kraul.jpg`, '-fill', '#f2f0ea', '-draw', 'rectangle 30,105 642,820', `${out}/covered.jpg`]);
+  photo('covered', '135%x120%');
 
   browser = await chromium.launch({
     proxy,
@@ -92,7 +100,11 @@ try {
   // (the OCR engine's image library logs things like "Error in pixScanForForeground: invalid box": not app errors)
   page.on('console', (m) => m.type() === 'error' && !/favicon|ERR_|Failed to load resource|^Error in (box|pix)\w*:|diacritics|Estimating resolution/.test(m.text()) && page.errors.push(m.text()));
   const cdn = [];
-  page.on('request', (q) => /jsdelivr|unpkg|projectnaptha/.test(q.url()) && cdn.push(q.url()));
+  const reader = [];
+  page.on('request', (q) => {
+    if (/jsdelivr|unpkg|projectnaptha/.test(q.url())) cdn.push(q.url());
+    if (/\/ocr\//.test(q.url())) reader.push(q.url());
+  });
   page.on('dialog', (d) => d.accept());
   await page.goto(`${base}#/scan`);
 
@@ -118,16 +130,16 @@ try {
   await page.getByRole('button', { name: 'Start camera' }).click();
   await page.waitForSelector('.scan-cam[data-camera="on"]', { timeout: 20000 });
   const t0 = Date.now();
-  await page.waitForSelector('.scan-cam[data-ocr="ready"]', { timeout: 90000 });
+  await page.waitForSelector('.scan-cam[data-scanner="ready"]', { timeout: 90000 });
   const liveView = await page.evaluate(() => {
     const el = document.querySelector('.scan-cam');
     return { w: el.clientWidth, h: el.clientHeight };
   });
   const switches = await page.evaluate(() => [...document.querySelectorAll('.scan-bar [role="switch"]')].map((x) => `${x.getAttribute('aria-label')}=${x.checked}`));
   ok(
-    'camera starts with the card outline; the reader loads from this site (no CDN)',
+    'camera starts with the card outline; the scanner loads from this site (no CDN)',
     (await page.locator('.scan-guide').count()) === 1 && cdn.length === 0 && Math.abs(liveView.h - view.h) <= 2,
-    `reader ready in ${((Date.now() - t0) / 1000).toFixed(1)} s, camera box ${liveView.w}×${liveView.h}${cdn.length ? `; CDN: ${cdn[0]}` : ''}`,
+    `scanner ready in ${((Date.now() - t0) / 1000).toFixed(1)} s, camera box ${liveView.w}×${liveView.h}${cdn.length ? `; CDN: ${cdn[0]}` : ''}`,
   );
   ok('Auto and Open card switches are on by default', switches.join() === 'Read automatically=true,Open each card after reading it=true', switches.join(', '));
   await shot('camera');
@@ -158,6 +170,7 @@ try {
     cp.hash === `#/card/${sol.id}` && cp.title === 'Sol Ring' && /C21 · #263/.test(cp.badge) && cp.prices && cp.pricesClosed && /\$\d/.test(cp.mainPrice) && cp.selected === '#263' && !cp.note && cp.tab === 'Scan',
     `${cp.title} · ${cp.badge} · picked ${cp.selected} · Prices & links closed showing ${cp.mainPrice} · in the ${cp.tab} tab`,
   );
+  ok('a clear picture needs no text reader: nothing of it was downloaded', reader.length === 0, reader[0]);
   ok('it is also on the Scanned list, once, with its exact printing and price', row0?.sid === sol.id && row0.how === 'printing' && row0.qty === 1 && /\$\d/.test(row0.text), row0?.text);
   await shot('card-page');
   const under = await camStates(2000);
@@ -226,45 +239,79 @@ try {
 
   // ---- 9. Open card off: a card read only goes on the list ----
   await page.waitForFunction((q) => Number(document.querySelector('[data-testid="scanned-row"]')?.getAttribute('data-qty')) > q, q8b, { timeout: 30000 });
+  // the outline is drawn where the card is (the video shows it exactly inside the dashed frame)
+  const drawn = await page.waitForFunction(() => {
+    const p = document.querySelector('[data-testid="scan-outline"]')?.getAttribute('points');
+    const g = document.querySelector('.scan-guide');
+    return p ? { p: p.split(' ').map(Number), g: [g.offsetLeft, g.offsetTop, g.offsetWidth, g.offsetHeight] } : null;
+  }, null, { timeout: 10000 }).then((h) => h.jsonValue());
+  const [gx, gy, gw, gh] = drawn.g;
+  const off = Math.max(...[gx, gy, gx + gw, gy, gx + gw, gy + gh, gx, gy + gh].map((v, i) => Math.abs(v - drawn.p[i])));
+  ok('the found card is outlined where it is', off < 0.03 * gw, `corners at most ${off.toFixed(1)} px off on a card ${gw} px wide`);
   await page.waitForTimeout(500);
   ok('with Open card off, a card read only goes on the Scanned list', (await hash()) === '#/scan' && (await qtyOf()) === q8b + 1, `qty ${q8b} → ${await qtyOf()}, still on ${await hash()}`);
 
-  // ---- 10. a photo opens its card page; a printing that wasn't read is pointed out ----
+  // ---- 10. photos: the exact version; and one to choose from when versions look alike ----
   // Open card back on (the switches hide with the camera); the card in front was just read, so nothing opens now
   await page.getByRole('switch', { name: 'Open each card after reading it' }).click();
   await page.getByRole('button', { name: 'Stop camera' }).click();
   await page.waitForSelector('.scan-cam[data-camera="off"]', { state: 'attached' });
   const hStop = await hash();
-  await page.setInputFiles('[data-testid="scan-photo"]', `${out}/kraul-photo.jpg`);
-  await cardOpen(kraul.id, 60000);
-  await page.waitForSelector('.pane:not([hidden]) .card-title', { timeout: 20000 });
-  const kp = await page.evaluate(() => ({
-    hash: location.hash,
-    title: document.querySelector('.pane:not([hidden]) .card-title')?.textContent,
-    note: document.querySelector('.pane:not([hidden]) [data-testid="scan-note"]')?.textContent ?? '',
-  }));
-  const krow = await page.evaluate(() => {
+  const usePhoto = async (name) => {
+    await page.setInputFiles('[data-testid="scan-photo"]', `${out}/${name}-photo.jpg`);
+    await page.waitForFunction(() => location.hash.startsWith('#/card/'), null, { timeout: 60000 });
+    await page.waitForSelector('.pane:not([hidden]) .print.selected', { timeout: 20000 });
+    return page.evaluate(() => {
+      const el = document.querySelector('[data-testid="scanned-row"]');
+      return {
+        hash: location.hash,
+        title: document.querySelector('.pane:not([hidden]) .card-title')?.textContent,
+        note: document.querySelector('.pane:not([hidden]) [data-testid="scan-note"]')?.textContent ?? '',
+        picks: [...document.querySelectorAll('.pane:not([hidden]) [data-testid="scan-pick"]')].map((p) => p.textContent.trim()),
+        sid: el.dataset.sid,
+        how: el.dataset.how,
+        text: el.textContent.replace(/\s+/g, ' '),
+      };
+    });
+  };
+  const kp = await usePhoto('kraul');
+  ok('a photo of a card on a table (small, turned, soft) is read and its page opens, with the exact version', hStop === '#/scan' && kp.sid === kraul.id && kp.how === 'printing' && kp.hash === `#/card/${kraul.id}` && kp.title === 'Kraul Whipcracker' && !kp.note, kp.text);
+  await tapBack();
+  await onScan();
+  const rp = await usePhoto('ring');
+  ok('a photo on its side; two versions with the same picture are told apart by the small print, and the finish by its star', rp.sid === ring.id && rp.how === 'printing' && /Surge Foil/.test(rp.text), rp.text);
+  await tapBack();
+  await onScan();
+  const bp = await usePhoto('bolt');
+  ok('versions that look the same: the card page says so and offers the likely ones', bp.title === 'Lightning Bolt' && bp.how === 'partial' && /Tap yours/.test(bp.note) && bp.picks.length > 1 && bp.picks.includes('4ED #208'), bp.picks.join(', '));
+  await shot('photo-choose');
+  const other = bp.picks.find((p) => !bp.text.includes(p));
+  await page.locator('.pane:not([hidden]) [data-testid="scan-pick"]', { hasText: other }).click();
+  await page.waitForFunction((h) => location.hash !== h, bp.hash);
+  const chosen = await page.evaluate(() => {
     const el = document.querySelector('[data-testid="scanned-row"]');
-    return el && { sid: el.dataset.sid, how: el.dataset.how, text: el.textContent.replace(/\s+/g, ' ') };
+    return { hash: location.hash, note: document.querySelectorAll('.pane:not([hidden]) [data-testid="scan-note"]').length, how: el.dataset.how, id: `${el.dataset.set.toUpperCase()} #${el.dataset.cn}`, rows: document.querySelectorAll('[data-testid="scanned-row"]').length };
   });
-  ok('a photo of a card on a table (smaller, turned, soft) is read and its page opens', hStop === '#/scan' && krow?.sid === kraul.id && kp.title === 'Kraul Whipcracker', `${krow?.text} (printing found by: ${krow?.how})`);
-  const noteOk = krow?.how === 'printing' ? kp.note === '' && !kp.hash.includes('?') : kp.hash.endsWith(`?scan=${krow?.how}`) && /Versions/.test(kp.note);
-  ok('when the printing was not read, the card page says so', noteOk, kp.note || '(printing read: no note)');
-  await shot('photo-card');
+  const unread = reader.length;
+  ok('tapping one sets it on the Scanned list too', chosen.id === other && chosen.how === 'printing' && chosen.note === 0 && !chosen.hash.includes('?') && chosen.rows === 4, `${bp.text.trim()} → ${chosen.id}`);
+  await tapBack();
+  await onScan();
+  const op = await usePhoto('covered');
+  ok('a card whose picture is covered is known by the words: its title, and its version by the small print', unread === 0 && reader.length > 0 && cdn.length === 0 && op.sid === kraul.id && op.how === 'printing', `${op.text} (the text reader was started for it, from this site)`);
   await tapBack();
   await onScan();
 
   // ---- 11. reload: the Scan tab and its list come back ----
   await page.reload();
   await page.waitForSelector('[data-testid="scanned-row"]');
-  ok('after an app reload the Scan tab and the Scanned list are still there', (await page.evaluate(() => location.hash)) === '#/scan' && (await page.locator('[data-testid="scanned-row"]').count()) === 2);
+  ok('after an app reload the Scan tab and the Scanned list are still there', (await page.evaluate(() => location.hash)) === '#/scan' && (await page.locator('[data-testid="scanned-row"]').count()) === 4);
 
   // ---- 12. remove + undo ----
   await page.getByRole('button', { name: 'Remove Kraul Whipcracker' }).click();
   const afterRemove = await page.locator('[data-testid="scanned-row"]').count();
   await page.locator('.toast button', { hasText: 'Undo' }).click();
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="scanned-row"]').length === 2);
-  ok('remove a scanned card, then Undo', afterRemove === 1);
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="scanned-row"]').length === 4);
+  ok('remove a scanned card, then Undo', afterRemove === 3);
 
   ok('no uncaught errors', page.errors.length === 0, page.errors.slice(0, 3).join(' / '));
 } catch (e) {

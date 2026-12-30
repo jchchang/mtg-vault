@@ -467,9 +467,11 @@ input[type='search']::-webkit-search-decoration { -webkit-appearance: none; appe
 .scan-cam { position: relative; width: calc(100% + 32px); margin: 0 -16px; aspect-ratio: 3 / 4; max-height: 72vh; background: #000; overflow: hidden; }
 .scan-cam.off { aspect-ratio: 16 / 11; }
 .scan-cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.scan-guide { position: absolute; border: 2px solid rgba(255, 255, 255, 0.9); border-radius: 4.5% / 3.2%; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.42); pointer-events: none; }
-.scan-guide-title { position: absolute; left: 4%; right: 4%; top: 3.5%; height: 7.5%; border: 1.5px dashed rgba(255, 213, 74, 0.9); border-radius: 6px; }
-.scan-guide-info { position: absolute; left: 3%; width: 40%; bottom: 2.5%; height: 6.5%; border: 1.5px dashed rgba(255, 255, 255, 0.55); border-radius: 4px; }
+/* a hint how large to hold the card; the outline is where it really is */
+.scan-guide { position: absolute; border: 2px dashed rgba(255, 255, 255, 0.55); border-radius: 4.5% / 3.2%; pointer-events: none; }
+.scan-outline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.scan-outline polygon { fill: rgba(255, 255, 255, 0.06); stroke: #fff; stroke-width: 3; stroke-linejoin: round; filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.7)); }
+.scan-outline polygon[data-state='reading'], .scan-outline polygon[data-state='same'] { fill: rgba(126, 227, 143, 0.12); stroke: #7ee38f; }
 .scan-status { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: calc(100% - 24px); display: flex; gap: 8px; align-items: center; padding: 7px 12px; border-radius: 16px; background: rgba(0, 0, 0, 0.7); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scan-hit { position: absolute; left: 12px; right: 12px; top: 12px; padding: 9px 12px; border-radius: 12px; background: rgba(15, 61, 24, 0.94); color: #dfffe5; font-size: 14px; line-height: 1.35; animation: rise-sm 0.2s ease; }
 .scan-off { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; color: var(--text-2); background: radial-gradient(circle at 50% 35%, #1f1f1f, #0b0b0b); }
@@ -498,5 +500,10 @@ input[type='search']::-webkit-search-decoration { -webkit-appearance: none; appe
 .scan-side .price { font-weight: 700; font-size: 14px; }
 .scan-side .row-icons { flex-direction: row; padding: 0; }
 .badge.new { background: #1e2a3d; color: #9cc3ff; }
-/* card page opened by a scan that didn't read the printing */
+/* card page opened by a scan that isn't certain of the version */
+.scan-picks { display: flex; gap: 10px; overflow-x: auto; margin: 9px -12px 0; padding: 0 12px 2px; scrollbar-width: none; }
+.scan-pick { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: none; background: none; border: 0; padding: 0; color: var(--text-2); font: inherit; font-size: 11px; white-space: nowrap; }
+.scan-pick .thumb { width: 72px; border-radius: 5px; border: 2px solid transparent; }
+.scan-pick.active { color: var(--warning); }
+.scan-pick.active .thumb { border-color: var(--warning); }
 .scan-note { margin: 12px 0 0; padding: 9px 12px; border-radius: 10px; background: rgba(251, 179, 21, 0.12); color: var(--warning); font-size: 13px; font-weight: 600; line-height: 1.35; }

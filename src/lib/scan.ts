@@ -1,9 +1,9 @@
 /**
- * Card scanning rules (pure, no browser APIs): which OCR'd line is the card's name, where the set code and collector
- * number are, when a camera read counts as a new card, and where the name / set lines are on a card.
- * src/lib/ocr.ts runs the OCR; src/screens/ScanScreen.tsx is the camera UI.
+ * Rules of the Scan tab (pure, no browser APIs): which card name an OCR'd line of the title says, when the camera is on,
+ * the card outline over the camera view, and how the title's picture is prepared for the text reader (src/lib/ocr.ts).
+ * Cards are recognised by their picture in src/lib/vision/; src/screens/ScanScreen.tsx is the camera UI.
  */
-import { editDistance, type NameIndex, normalizeForSearch, searchNames } from './fuzzy';
+import { editDistance, type NameIndex, normalizeForSearch, searchNames } from './fuzzy.ts';
 
 // ---------------- card name ----------------
 
@@ -158,6 +158,9 @@ export function bestTitle(index: NameIndex, lines: readonly string[]): NameMatch
   return best;
 }
 
+/** One reading is enough: a name of some length, read (nearly) exactly. */
+export const sureName = (m: NameMatch): boolean => m.score >= 0.97 && letters(normalizeForSearch(m.name.split(' // ')[0])) >= 8;
+
 /** One line of OCR output with its box (pixels). */
 export interface OcrLine {
   text: string;
@@ -188,241 +191,6 @@ export function titleCandidates(lines: readonly OcrLine[]): string[] {
     else rows.push([l]);
   }
   return [...new Set(rows.map((r) => r.sort((a, b) => a.x0 - b.x0).map((x) => x.text.trim()).join(' ')))];
-}
-
-// ---------------- set code + collector number ----------------
-
-/** Language codes printed after the set code ("M15 • EN"), plus common misreads of EN. */
-const LANGS = new Set(['EN', 'EM', 'EH', 'FN', 'DE', 'FR', 'IT', 'ES', 'SP', 'PT', 'JA', 'JP', 'KO', 'KR', 'RU', 'ZHS', 'ZHT', 'CS', 'CT', 'PH']);
-/** characters OCR confuses on the small info line, both ways */
-const CONFUSE: Record<string, string[]> = {
-  O: ['0', 'D', 'Q'],
-  '0': ['O', 'D'],
-  D: ['0', 'O'],
-  Q: ['O', '0'],
-  I: ['1', 'L'],
-  L: ['1', 'I'],
-  '1': ['I', 'L'],
-  S: ['5'],
-  '5': ['S'],
-  B: ['8'],
-  '8': ['B'],
-  Z: ['2'],
-  '2': ['Z'],
-  G: ['6'],
-  '6': ['G'],
-  T: ['7'],
-  '7': ['T'],
-};
-
-/** A known set code for an OCR'd token, allowing up to two confused characters ("MIS" → "m15"). */
-export function resolveSetCode(token: string, knownSets: ReadonlySet<string>): string | null {
-  const t = token.toUpperCase();
-  if (t.length < 3 || t.length > 5) return null;
-  if (knownSets.has(t.toLowerCase())) return t.toLowerCase();
-  let frontier = [t];
-  const seen = new Set(frontier);
-  for (let round = 0; round < 2; round++) {
-    const next: string[] = [];
-    for (const v of frontier) {
-      for (let i = 0; i < v.length; i++) {
-        for (const alt of CONFUSE[v[i]] ?? []) {
-          const w = v.slice(0, i) + alt + v.slice(i + 1);
-          if (seen.has(w)) continue;
-          seen.add(w);
-          if (knownSets.has(w.toLowerCase())) return w.toLowerCase();
-          next.push(w);
-        }
-      }
-    }
-    frontier = next;
-  }
-  return null;
-}
-
-const DIGIT_FIX: Record<string, string> = { O: '0', D: '0', Q: '0', I: '1', L: '1', '|': '1', S: '5', B: '8', Z: '2', G: '6', T: '7' };
-/** "O213" → "0213" when a token is mostly digits. */
-function fixDigits(tok: string): string {
-  const digits = tok.replace(/[^0-9]/g, '').length;
-  if (digits < Math.ceil(tok.length * 0.6)) return tok;
-  return tok
-    .split('')
-    .map((c) => DIGIT_FIX[c] ?? c)
-    .join('');
-}
-
-const stripZeros = (s: string) => s.replace(/^0+(?=\d)/, '');
-
-/** The collector number on one info line: "146/269 R" (2014–2022 sets), "263 U" (Commander sets), "U 0213" (2023+). */
-export function findCollectorNumber(line: string): string | null {
-  const toks = line
-    .toUpperCase()
-    .replace(/[^A-Z0-9/|]+/g, ' ')
-    .replace(/\s*\/\s*/g, '/')
-    .trim()
-    .split(' ')
-    .filter(Boolean)
-    .map((t) => (t.includes('/') ? t.split('/').map(fixDigits).join('/') : t.length >= 2 ? fixDigits(t) : t));
-  const joined = toks.join(' ');
-  let m = joined.match(/(?:^|\s)(\d{1,4})\/\d{1,4}(?:\s|$)/);
-  if (m) return stripZeros(m[1]);
-  m = joined.match(/(?:^|\s)[CURMSLTPB] (\d{1,4})(?:\s|$)/);
-  if (m) return stripZeros(m[1]);
-  m = joined.match(/(?:^|\s)(\d{1,4}) [CURMSLTPB](?:\s|$)/);
-  if (m) return stripZeros(m[1]);
-  m = joined.match(/(?:^|\s)(\d{3,4})(?:\s|$)/);
-  return m ? stripZeros(m[1]) : null;
-}
-
-/** What the info lines at the bottom left say (cards printed since mid-2014), before checking the card's printings. */
-export interface InfoRead {
-  /** set-code candidates as read, upper case, best first: the word before the language code ("C21 • EN") */
-  codes: string[];
-  /** collector number without leading zeros */
-  cn?: string;
-}
-
-/** Set-code candidates and the collector number (on the line above the code) from the OCR'd info lines. */
-export function readInfoText(raw: string): InfoRead {
-  const lines = raw
-    .toUpperCase()
-    .split(/\n+/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  const codes: string[] = [];
-  let codeLine = -1;
-  let codeTok = '';
-  lines.forEach((line, i) => {
-    const toks = line.split(/[^A-Z0-9]+/).filter(Boolean);
-    toks.forEach((t, k) => {
-      // "C21 • EN", or the dot lost and the words run together: "C21EN"
-      const code = LANGS.has(toks[k + 1] ?? '') ? t : t.length >= 5 && LANGS.has(t.slice(-2)) ? t.slice(0, -2) : '';
-      if (code.length < 3 || code.length > 5 || codes.includes(code)) return;
-      codes.push(code);
-      if (codeLine < 0) {
-        codeLine = i;
-        codeTok = t;
-      }
-    });
-  });
-  if (codeLine < 0) return { codes };
-  // the number is on the line above the code; the part of the code line before the code is checked next
-  const toks = lines[codeLine].split(/[^A-Z0-9]+/).filter(Boolean);
-  const cut = toks.indexOf(codeTok);
-  for (const line of [lines[codeLine - 1], cut > 0 ? toks.slice(0, cut).join(' ') : undefined, lines[codeLine - 2]]) {
-    const cn = line ? findCollectorNumber(line) : null;
-    if (cn) return { codes, cn };
-  }
-  return { codes };
-}
-
-export interface CollectorInfo {
-  /** Scryfall set code, lower case */
-  set?: string;
-  /** collector number without leading zeros */
-  cn?: string;
-}
-
-/** The info lines checked against the known set codes (allowing confused characters): "MIS • EN" → m15. */
-export function parseCollectorInfo(raw: string, knownSets: ReadonlySet<string>): CollectorInfo {
-  const r = readInfoText(raw);
-  for (const c of r.codes) {
-    const set = resolveSetCode(c, knownSets);
-    if (set) return r.cn ? { set, cn: r.cn } : { set };
-  }
-  return {};
-}
-
-/** pairs of characters OCR mixes up on the small info line */
-const CONFUSABLE = new Set(
-  ['O0', 'OD', 'D0', 'OQ', 'Q0', 'I1', 'L1', 'IL', 'S5', 'B8', 'BE', 'Z2', 'G6', 'CG', 'T7', 'UV', 'MN', 'HN', 'KX', 'PR', 'EF', 'B3', 'A4'].flatMap((p) => [p, p[1] + p[0]]),
-);
-
-/**
- * How far a read set code is from a real one: 0 same; each easily confused character 0.5 ("MIS" → M15 = 1), any other
- * changed character 1; more than 1.5 in total, or a different length by more than one, = 9.
- */
-export function codeDistance(read: string, set: string): number {
-  const a = read.toUpperCase();
-  const b = set.toUpperCase();
-  if (a === b) return 0;
-  if (a.length === b.length) {
-    let d = 0;
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) d += CONFUSABLE.has(a[i] + b[i]) ? 0.5 : 1;
-    return d <= 1.5 ? d : 9;
-  }
-  return Math.abs(a.length - b.length) === 1 && editDistance(a, b, 1) <= 1 ? 1 : 9;
-}
-
-const normCn = (s: string) => s.toLowerCase().replace(/^0+(?=\d)/, '');
-const cnNum = (s: string) => Number.parseInt(s.replace(/\D/g, ''), 10);
-
-export interface PrintingRef {
-  set: string;
-  collector_number: string;
-}
-
-/**
- * The printing the info line points to, among the card's own printings (once the name is known only a few sets are
- * possible, so one misread character in the code is fine): set code and number agreeing → 'printing'; only one of
- * them → 'partial' (shown as "check the printing").
- */
-export function pickPrinting<T extends PrintingRef>(prints: readonly T[], info: InfoRead): { print: T; how: 'printing' | 'partial' } | null {
-  if (!prints.length || (!info.codes.length && !info.cn)) return null;
-  const cn = info.cn ? normCn(info.cn) : null;
-  const scored = prints.map((p) => ({
-    p,
-    set: info.codes.length ? Math.min(...info.codes.map((c) => codeDistance(c, p.set))) : 9,
-    cn: cn != null && normCn(p.collector_number) === cn,
-  }));
-  // 1) code (at most one edit) and number
-  const both = scored.filter((c) => c.cn && c.set <= 1).sort((a, b) => a.set - b.set);
-  if (both.length) return { print: both[0].p, how: 'printing' };
-  // in one set without the number: the printing nearest to the number read, else the lowest number (the regular frame)
-  const target = cn ? cnNum(cn) : 0;
-  const nearest = (list: typeof scored) => [...list].sort((a, b) => Math.abs(cnNum(a.p.collector_number) - target) - Math.abs(cnNum(b.p.collector_number) - target))[0].p;
-  // 2) exact code
-  const inSet = scored.filter((c) => c.set === 0);
-  if (inSet.length) return { print: nearest(inSet), how: 'partial' };
-  // 3) number only, when no other printing has it
-  const withCn = scored.filter((c) => c.cn);
-  if (withCn.length === 1) return { print: withCn[0].p, how: 'partial' };
-  // 4) a code one easily confused character off, when only one set fits
-  const near = scored.filter((c) => c.set <= 0.5);
-  if (near.length && new Set(near.map((c) => c.p.set)).size === 1) return { print: nearest(near), how: 'partial' };
-  return null;
-}
-
-// ---------------- when a camera read is a new card ----------------
-
-export interface ScanGuard {
-  /** the card added last; it isn't added again until it has left the camera */
-  last: string | null;
-  /** a name seen once, waiting for a second read */
-  pending: string | null;
-  /** reads in a row without a card name (the card was taken away) */
-  misses: number;
-}
-export const NEW_GUARD: ScanGuard = { last: null, pending: null, misses: 0 };
-/** a read this good is added at once; others need the same name twice in a row */
-export const SURE_SCORE = 0.97;
-/** reads without a name in a row that mean the card left the camera */
-export const MISSES_TO_CLEAR = 2;
-
-/**
- * Feeds one camera read (null = no name read); `add` = this is a new card to put on the Scanned list.
- * A long name read exactly is added at once; anything else needs the same name twice in a row (a card sliding into
- * view can show part of its name, and a few short names are also words).
- */
-export function guardStep(g: ScanGuard, read: Pick<NameMatch, 'name' | 'score'> | null): { guard: ScanGuard; add: boolean } {
-  if (!read) {
-    const misses = g.misses + 1;
-    return { guard: misses >= MISSES_TO_CLEAR ? { ...NEW_GUARD, misses } : { ...g, misses }, add: false };
-  }
-  if (read.name === g.last) return { guard: { ...g, pending: null, misses: 0 }, add: false };
-  const sure = read.score >= SURE_SCORE && letters(normalizeForSearch(read.name.split(' // ')[0])) >= 8;
-  if (sure || g.pending === read.name) return { guard: { last: read.name, pending: null, misses: 0 }, add: true };
-  return { guard: { ...g, pending: read.name, misses: 0 }, add: false };
 }
 
 // ---------------- camera on / off ----------------
@@ -474,61 +242,13 @@ export interface Size {
 
 /** A Magic card is 63 × 88 mm. */
 export const CARD_RATIO = 63 / 88;
-/** Where to read on a card, as fractions of its width / height. Generous, so a card held a bit off still reads. */
-export const TITLE_BAND: Rect = { x: -0.02, y: -0.03, w: 1.04, h: 0.2 };
-export const INFO_BAND: Rect = { x: -0.03, y: 0.885, w: 0.62, h: 0.14 };
-
-export function band(card: Rect, b: Rect): Rect {
-  return { x: card.x + b.x * card.w, y: card.y + b.y * card.h, w: b.w * card.w, h: b.h * card.h };
-}
-
-export function clampRect(r: Rect, size: Size): Rect {
-  const x = Math.max(0, Math.min(r.x, size.w));
-  const y = Math.max(0, Math.min(r.y, size.h));
-  return { x, y, w: Math.max(0, Math.min(r.x + r.w, size.w) - x), h: Math.max(0, Math.min(r.y + r.h, size.h) - y) };
-}
-
-/** The card outline drawn over the camera: as large as fits, centred, with a margin (bigger card = sharper text). */
+/** The card outline drawn over the camera as a hint: as large as fits, centred, with a margin (bigger card = sharper print). */
 export function guideRect(view: Size, margin = 0.05): Rect {
   const maxW = view.w * (1 - 2 * margin);
   const maxH = view.h * (1 - 2 * margin);
   const w = Math.min(maxW, maxH * CARD_RATIO);
   const h = w / CARD_RATIO;
   return { x: (view.w - w) / 2, y: (view.h - h) / 2, w, h };
-}
-
-/** Maps a rect on a `object-fit: cover` video element (CSS pixels) to the video's own pixels. */
-export function viewToSource(r: Rect, view: Size, src: Size): Rect {
-  const scale = Math.max(view.w / src.w, view.h / src.h);
-  const ox = (view.w - src.w * scale) / 2;
-  const oy = (view.h - src.h * scale) / 2;
-  return { x: (r.x - ox) / scale, y: (r.y - oy) / scale, w: r.w / scale, h: r.h / scale };
-}
-
-/** The largest card-shaped rect centred in an image (a photo of one card, roughly filling the picture). */
-export function centredCard(size: Size): Rect {
-  return guideRect(size, 0);
-}
-
-// ---------------- frame checks (camera) ----------------
-
-/** Mean absolute difference of two same-size greyscale thumbnails (0..255): how much the picture moved. */
-export function meanAbsDiff(a: ArrayLike<number>, b: ArrayLike<number>): number {
-  if (a.length !== b.length || !a.length) return 255;
-  let s = 0;
-  for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
-  return s / a.length;
-}
-
-/** Standard deviation of a greyscale thumbnail (0..~128): near 0 = an empty, even surface (no card). */
-export function stdDev(a: ArrayLike<number>): number {
-  if (!a.length) return 0;
-  let s = 0;
-  for (let i = 0; i < a.length; i++) s += a[i];
-  const mean = s / a.length;
-  let v = 0;
-  for (let i = 0; i < a.length; i++) v += (a[i] - mean) ** 2;
-  return Math.sqrt(v / a.length);
 }
 
 // ---------------- pixels for OCR ----------------
@@ -572,33 +292,32 @@ function percentile(v: Float32Array, share: number): number {
   return 255;
 }
 
-/** Whether text in these grey pixels is light on dark (mostly dark below `sampleFrom`, a 0..1 share of the height). */
-export function looksInverted(grey: ArrayLike<number>, w: number, h: number, sampleFrom = 0): boolean {
+/** Whether text in these grey pixels is light on dark (they are mostly dark). */
+export function looksInverted(grey: ArrayLike<number>): boolean {
   const v = Float32Array.from(grey);
   const lo = percentile(v, 0.02);
   const hi = percentile(v, 0.98);
-  let sum = 0;
-  const from = Math.floor(sampleFrom * h) * w;
-  for (let j = from; j < v.length; j++) sum += v[j];
-  return sum / Math.max(1, v.length - from) < lo + Math.max(24, hi - lo) / 2;
+  return v.reduce((s, x) => s + x, 0) / Math.max(1, v.length) < lo + Math.max(24, hi - lo) / 2;
 }
 
 /**
- * Grey pixels → pixels for OCR: inverted if asked (light text on dark), "flattened" if asked — divided by a blurred
- * copy, so large even areas (the table, the black border, the name plate) turn white and only strokes stay dark, which
- * keeps Tesseract from mistaking the dark surroundings for text — then the contrast is stretched.
+ * Grey pixels → pixels for OCR: inverted if asked (light text on dark), then divided by a blurred copy, so the name
+ * plate, the frame and a gradient turn white and only strokes stay dark, and the contrast stretched.
  */
-export function prepPixels(grey: ArrayLike<number>, w: number, h: number, opts: { invert: boolean; flatten: boolean }): Uint8ClampedArray {
-  const v = Float32Array.from(grey);
-  if (opts.invert) for (let i = 0; i < v.length; i++) v[i] = 255 - v[i];
-  if (opts.flatten) {
-    const blur = boxBlur3(v, w, h, Math.max(2, Math.round(h / 21)));
-    for (let i = 0; i < v.length; i++) v[i] = Math.min(255, (255 * v[i]) / Math.max(1, blur[i]));
-  }
+export function prepPixels(grey: ArrayLike<number>, w: number, h: number, invert: boolean): Uint8ClampedArray {
+  const v = Float32Array.from(grey, (x) => (invert ? 255 - x : x));
+  const blur = boxBlur3(v, w, h, Math.max(2, Math.round(h / 10)));
+  for (let i = 0; i < v.length; i++) v[i] = Math.min(255, (255 * v[i]) / Math.max(1, blur[i]));
   const lo = percentile(v, 0.02);
-  const hi = percentile(v, opts.flatten ? 0.99 : 0.98);
-  const span = Math.max(24, hi - lo);
-  const out = new Uint8ClampedArray(v.length);
-  for (let i = 0; i < v.length; i++) out[i] = ((v[i] - lo) * 255) / span;
+  const span = Math.max(24, percentile(v, 0.99) - lo);
+  return Uint8ClampedArray.from(v, (x) => ((x - lo) * 255) / span);
+}
+
+/** A grey picture as a file the text reader takes as it is (PGM). */
+export function greyFile(px: ArrayLike<number>, w: number, h: number): Uint8Array {
+  const head = new TextEncoder().encode(`P5\n${w} ${h}\n255\n`);
+  const out = new Uint8Array(head.length + px.length);
+  out.set(head);
+  out.set(px, head.length);
   return out;
 }

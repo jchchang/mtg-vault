@@ -5,41 +5,29 @@ import { FinishBadge } from '../components/FinishBadge';
 import { OwnedBadge, useOwned } from '../components/Owned';
 import { Empty, errorToast, Header, Sheet, Spinner, Toggle, toast } from '../components/ui';
 import { camera, isAppleMobile, saveCameraSettings, useCamera, useCameraSettings, watchPicture } from '../lib/camera';
-import type { NameIndex } from '../lib/fuzzy';
 import { loadNameIndex, useLocalStorage, usePricing } from '../lib/hooks';
-import { loadOcr, onOcrStatus, readInfo, readPhoto, readTitle, snapshot, stopOcrSoon, thumbnail } from '../lib/ocr';
+import { readTitle, stopOcrSoon } from '../lib/ocr';
 import { placesSummary } from '../lib/owned';
 import { getNav, navigate, setBeforeShow, tabRootState, usePaneState, useTabRootState } from '../lib/router';
-import {
-  CAMERA_HOLD_MS,
-  type CameraInputs,
-  cameraRuns,
-  cameraWanted,
-  guardStep,
-  guideRect,
-  type InfoRead,
-  meanAbsDiff,
-  type NameMatch,
-  NEW_GUARD,
-  nextCameraHold,
-  type Rect,
-  stdDev,
-  viewToSource,
-} from '../lib/scan';
-import { addScanned, clearScanned, removeScanned, resolvePrinting, type ScanHow, type ScannedCard, scannedFinish, scannedTotals, useScanned } from '../lib/scanned';
-import { getCard, getCollection, imageFromId } from '../lib/scryfall';
+import { CAMERA_HOLD_MS, type CameraInputs, cameraRuns, cameraWanted, guideRect, nextCameraHold, type Rect } from '../lib/scan';
+import { addScanned, clearScanned, lookUp, removeScanned, type ScanHow, type ScannedCard, scannedFinish, scannedTotals, scanQuery, useScanned } from '../lib/scanned';
+import { getCard, getCollection, getPrinting, imageFromId } from '../lib/scryfall';
 import { buildEntry, useStore, writeEntries } from '../lib/store';
 import type { ScryfallCard } from '../lib/types';
+import { openPhoto, readPhoto } from '../lib/vision/photo';
+import { frameArea, grab, loadScanner, onView, refreshScanner, stopScannerSoon } from '../lib/vision/scanner';
+import { Session } from '../lib/vision/session';
+import type { Found, Step } from '../lib/vision/tracker';
 import { AddToListSheet } from './CardScreen';
 
-type OcrState = 'idle' | 'loading' | 'ready' | 'error';
+type EyesState = 'idle' | 'loading' | 'ready' | 'error';
 
-/** a picture that moved more than this between two checks is not read yet (mean difference, 0..255) */
-const MOTION = 14;
-/** an even surface (no card in the frame) */
-const EMPTY = 11;
-/** pause between automatic reads */
-const TICK_MS = 300;
+/** pause between two pictures (ms), by what the last one showed: short while there is something to find out */
+const PAUSE: Record<Step['state'], number> = { none: 80, seen: 20, reading: 0, same: 200 };
+/** the shutter button looks for a card this long */
+const SHUTTER_MS = 2500;
+/** other versions are offered if they are at least this likely */
+const MAYBE = 0.02;
 /** a camera that is on without showing a picture for this long is started anew, at most once a minute */
 const DARK_MS = 3000;
 const RESTART_MS = 60_000;
@@ -56,16 +44,18 @@ function useDocVisible(): boolean {
 
 const howText: Record<ScanHow, string> = {
   printing: '',
-  partial: ' · check printing',
-  name: ' · printing not read',
+  partial: 'check the version',
+  name: 'version not read',
 };
 
+/** the title as text, for cards whose picture isn't clear */
+const readWords = async (strip: Uint8Array) => readTitle(strip, await loadNameIndex());
+
 interface Hit {
-  key: string;
   name: string;
-  oid: string;
   label: string;
-  at: number;
+  /** known once the card's data has arrived */
+  oid?: string;
 }
 
 export default function ScanScreen() {
@@ -85,22 +75,24 @@ export default function ScanScreen() {
   const camSettings = useCameraSettings();
   const autoStart = camSettings.auto === true;
   const [settingsOpen, setSettingsOpen] = usePaneState('cameraSettings', false);
-  const [ocr, setOcr] = useState<OcrState>('idle');
+  const [eyes, setEyes] = useState<EyesState>('idle');
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState('');
+  /** the shutter button was tapped: look for a card until then (performance.now), also with Auto off */
+  const [shutter, setShutter] = useState(0);
   const [hit, setHit] = useState<Hit | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [addCard, setAddCard] = useState<ScryfallCard | null>(null);
   const [view, setView] = useState({ w: 0, h: 0 });
-  const [index, setIndex] = useState<NameIndex | null>(null);
   const signedIn = useStore((s) => !!s.user);
 
   const boxRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const outlineRef = useRef<SVGPolygonElement>(null);
   const restartedAt = useRef(0);
-  const guardRef = useRef(NEW_GUARD);
-  const busyRef = useRef(false);
-  const prevThumb = useRef<Uint8Array | null>(null);
+  const sessionRef = useRef<Session | null>(null);
+  const lookUps = useRef<Promise<unknown>>(Promise.resolve());
+  const crashes = useRef(0);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // ---- camera on while the Scan screen shows, and kept on (not reading) for a while under a card opened from it ----
@@ -131,7 +123,7 @@ export default function ScanScreen() {
     setHold(false);
   };
 
-  // what addRead needs to know when a read finishes (it may finish after the screen changed)
+  // what addFound needs to know when a card's data arrives (the screen may have changed meanwhile)
   const openRef = useRef(openCard);
   const sheetRef = useRef(sheetOpen);
   useEffect(() => {
@@ -139,38 +131,25 @@ export default function ScanScreen() {
     sheetRef.current = sheetOpen;
   });
 
-  // ---- every card name, for matching what the camera reads ----
-  useEffect(() => {
-    if (!camOn || index) return;
-    let alive = true;
-    loadNameIndex()
-      .then((i) => alive && setIndex(i))
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [camOn, index]);
-
-  // ---- OCR engine: started with the camera, freed a minute after the camera stops ----
+  // ---- the scanner (networks and card table): started with the camera, freed a minute after the camera stops ----
   useEffect(() => {
     if (!camOn) {
+      stopScannerSoon();
       stopOcrSoon();
-      setOcr('idle');
+      setEyes('idle');
       return;
     }
-    let alive = true;
-    const off = onOcrStatus((s) => {
-      if (s.status.includes('loading') || s.status.includes('initializ')) setProgress(s.progress);
-    });
-    setOcr((o) => (o === 'ready' ? o : 'loading'));
-    loadOcr()
-      .then(() => alive && setOcr('ready'))
-      .catch(() => alive && setOcr('error'));
-    return () => {
-      alive = false;
-      off();
-    };
-  }, [camOn]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (eyes !== 'idle') return;
+    setEyes('loading');
+    loadScanner(setProgress)
+      .then((scanner) => {
+        // (the session goes on: the card last read may still be in front when the camera comes back, and must not count again)
+        if (sessionRef.current) sessionRef.current.scanner = scanner;
+        else sessionRef.current = new Session(scanner, readWords);
+        setEyes((e) => (e === 'loading' ? 'ready' : e));
+      })
+      .catch(() => setEyes((e) => (e === 'loading' ? 'error' : e)));
+  }, [camOn, eyes]);
 
   // ---- camera: on while camOn; otherwise paused, so the phone doesn't ask again, or given back (see lib/camera.ts) ----
   useEffect(() => {
@@ -201,8 +180,6 @@ export default function ScanScreen() {
     const v = videoRef.current;
     if (!v) return;
     if (v.srcObject !== stream) v.srcObject = stream;
-    // (guardRef is kept: the card last read may still be in front when the camera comes back, and must not count again)
-    prevThumb.current = null;
     if (!stream || cam !== 'on' || !visible) return;
     void v.play().catch(() => undefined);
     return watchPicture(v, DARK_MS, () => {
@@ -230,95 +207,111 @@ export default function ScanScreen() {
     return () => clearTimeout(t);
   }, [hit]);
 
-  /** Looks up the printing, puts the card on the Scanned list and (Open card on) opens its page, as from Search. */
-  const addRead = useCallback(async (name: NameMatch, info: InfoRead) => {
-    const { card, how } = await resolvePrinting(name.name, info, name.text);
-    const row = addScanned(card, how);
+  /** Shows what was found at once, gets the card's data, puts it on the Scanned list and (Open card on) opens its page, as from Search. */
+  const addFound = useCallback((found: Found) => {
+    const top = found.versions[0]?.printing;
     navigator.vibrate?.(35);
-    setHit({ key: row.key, name: card.name, oid: row.oid, label: `${card.set.toUpperCase()} #${card.collector_number}${how === 'printing' ? '' : how === 'partial' ? ' (check the printing)' : ' (printing not read)'}`, at: Date.now() });
-    // only while the camera view is still in front with nothing open on it: a read that finishes after the user went
-    // to another tab must not push a card page there
-    if (openRef.current && !sheetRef.current && tabRootState(getNav(), 'scan') === 'showing') {
-      navigate(`card/${card.id}${how === 'printing' ? '' : `?scan=${how}`}`);
-    }
-    return row;
+    setHit({ name: found.name, label: top && !found.printed ? `${top.set.toUpperCase()} #${top.cn}` : '…' });
+    const add = async () => {
+      const { card, how } = await lookUp(found);
+      const maybe = found.versions.filter((v) => v.share >= MAYBE).map((v) => ({ set: v.printing.set, cn: v.printing.cn }));
+      const row = addScanned(card, how, { finish: found.finish, maybe });
+      setHit({ name: card.name, oid: row.oid, label: `${card.set.toUpperCase()} #${card.collector_number}${howText[how] ? ` (${howText[how]})` : ''}` });
+      // a card or version the table doesn't know yet: there may be a newer table
+      if (!top || found.printed) void refreshScanner().then((s) => s && sessionRef.current && (sessionRef.current.scanner = s));
+      // only while the camera view is still in front with nothing open on it: data that arrives after the user went to
+      // another tab must not push a card page there
+      if (openRef.current && !sheetRef.current && tabRootState(getNav(), 'scan') === 'showing') navigate(`card/${card.id}${scanQuery(row)}`);
+    };
+    lookUps.current = lookUps.current.then(add).catch(errorToast); // one after the other, in the order they were scanned
+    return lookUps.current;
   }, []);
 
-  /** One read of the camera picture. `manual` = the shutter button: always reads, adds even the same card again. */
-  const scanOnce = useCallback(
-    async (manual: boolean) => {
-      const v = videoRef.current;
-      if (!v || !v.videoWidth || !index || busyRef.current) return;
-      const viewSize = { w: v.clientWidth, h: v.clientHeight };
-      const src = { w: v.videoWidth, h: v.videoHeight };
-      const card = viewToSource(guideRect(viewSize), viewSize, src);
-      if (!manual) {
-        const t = thumbnail(v, src, card);
-        const moved = prevThumb.current ? meanAbsDiff(prevThumb.current, t) : 0;
-        prevThumb.current = t;
-        if (moved > MOTION) return setStatus('Hold still…');
-        if (stdDev(t) < EMPTY) {
-          guardRef.current = guardStep(guardRef.current, null).guard;
-          return setStatus('Hold a card inside the frame, name at the top');
-        }
-      }
-      busyRef.current = true;
-      try {
-        const shot = snapshot(v, src, card);
-        const { name } = await readTitle(shot.canvas, shot.size, shot.card, index, { thorough: manual });
-        const step = guardStep(guardRef.current, name);
-        guardRef.current = manual && name ? { last: name.name, pending: null, misses: 0 } : step.guard;
-        if (!name) {
-          if (manual) toast('No card name found. Hold one card flat inside the frame, name at the top, in good light.', { kind: 'error', duration: 5000 });
-          return setStatus(manual ? '' : 'Reading…');
-        }
-        if (!manual && !step.add) return setStatus(name.name === guardRef.current.last ? `✓ ${name.name} — show the next card` : `${name.name}? Hold still…`);
-        setStatus(`Reading the set of ${name.name}…`);
-        const { info } = await readInfo(shot.canvas, shot.size, shot.card);
-        await addRead(name, info);
-        setStatus(`✓ ${name.name} — show the next card`);
-      } catch (e) {
-        errorToast(e);
-      } finally {
-        busyRef.current = false;
-      }
-    },
-    [index, addRead],
-  );
+  /** One picture: what it shows, and how long to wait before the next one. */
+  const look = useCallback(async (): Promise<Step['state'] | null> => {
+    const v = videoRef.current;
+    const session = sessionRef.current;
+    if (!v?.videoWidth || !session) return null;
+    const box = { w: v.clientWidth, h: v.clientHeight };
+    const src = { w: v.videoWidth, h: v.videoHeight };
+    const area = frameArea(box, src);
+    const step = await session.look(grab(v, area), performance.now());
+    const line = outlineRef.current;
+    if (line) {
+      line.setAttribute('points', step.card ? onView(step.card, area, box, src).map((p) => p.toFixed(1)).join(' ') : '');
+      line.dataset.state = step.state;
+    }
+    if (step.likely) void getPrinting(step.likely.printing.set, step.likely.printing.cn).catch(() => undefined);
+    const name = step.name?.split(' // ')[0]; // as on the card
+    setStatus(step.state === 'none' ? '' : step.state === 'seen' ? 'Looking closer…' : step.state === 'reading' ? `${name}…` : `✓ ${name} — show the next card`);
+    if (step.add) {
+      setShutter(0);
+      void addFound(step.add);
+    }
+    return step.state;
+  }, [addFound]);
 
-  // ---- automatic reading loop: only while the camera view itself is in front ----
+  // ---- reading loop: picture after picture, only while the camera view itself is in front ----
+  const reading = cam === 'on' && eyes === 'ready' && visible && !sheetOpen && (auto || shutter > 0);
   useEffect(() => {
-    if (cam !== 'on' || ocr !== 'ready' || !auto || !index || !visible || sheetOpen) return;
+    if (!reading) {
+      outlineRef.current?.setAttribute('points', '');
+      return;
+    }
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
-      if (!alive) return;
-      await scanOnce(false);
-      if (alive) timer = setTimeout(tick, guardRef.current.pending ? 0 : TICK_MS);
+      try {
+        const state = await look();
+        crashes.current = 0;
+        if (!alive) return;
+        if (shutter && performance.now() > shutter) {
+          setShutter(0);
+          toast('No card recognised. Hold one card flat in front of the camera, without glare.', { kind: 'error', duration: 5000 });
+        }
+        timer = setTimeout(tick, state ? PAUSE[state] : 100);
+      } catch {
+        // the scanner's worker crashed (out of memory, say): start a new one, but not again and again
+        if (alive) setEyes(crashes.current++ < 3 ? 'idle' : 'error');
+      }
     };
-    timer = setTimeout(tick, TICK_MS);
+    timer = setTimeout(tick, 0);
     return () => {
       alive = false;
       clearTimeout(timer);
     };
-  }, [cam, ocr, auto, index, visible, sheetOpen, scanOnce]);
+  }, [reading, shutter, look]);
+
+  /** The shutter button: reads now, and adds even the card that was just added. */
+  const scanNow = () => {
+    sessionRef.current?.forget();
+    setShutter(performance.now() + SHUTTER_MS);
+  };
 
   const onPhoto = async (file: File | undefined) => {
     if (!file) return;
     setPhotoBusy(true);
     try {
-      const r = await readPhoto(file, await loadNameIndex());
-      if (!r.name) {
-        toast("Couldn't find a card name in that photo. Use a sharp photo of one card, upright and filling most of the picture.", { kind: 'error', duration: 6000 });
-        return;
+      const [scanner, photo] = await Promise.all([loadScanner(), openPhoto(file)]);
+      try {
+        const found = await readPhoto(scanner, photo.shot, photo.wide, readWords);
+        if (!found) {
+          toast("Couldn't recognise a card in that photo. Use a sharp photo of one card, without glare.", { kind: 'error', duration: 6000 });
+          return;
+        }
+        await addFound(found);
+      } finally {
+        photo.close();
       }
-      await addRead(r.name, r.info);
     } catch (e) {
       errorToast(e);
     } finally {
       setPhotoBusy(false);
       if (fileRef.current) fileRef.current.value = '';
-      if (!camOn) stopOcrSoon();
+      if (!camOn) {
+        stopScannerSoon();
+        stopOcrSoon();
+      }
     }
   };
 
@@ -349,16 +342,14 @@ export default function ScanScreen() {
 
   const totals = scannedTotals(items);
   const value = items.reduce((s, it) => s + (pricing.value(it.c, scannedFinish(it)) ?? 0) * it.qty, 0);
-  const hitInfo = hit ? owned.byOracle.get(hit.oid) : undefined;
+  const hitInfo = hit?.oid ? owned.byOracle.get(hit.oid) : undefined;
   // (while the camera is being turned back on, show the camera view, not the Start screen)
   const live = cam === 'on' || cam === 'starting' || (camOn && cam === 'off');
 
-  let statusText = status;
+  let statusText = status || (auto || shutter ? 'Hold a card in front of the camera' : 'Tap the round button to read the card');
   if (cam === 'starting' || cam === 'off') statusText = 'Starting the camera…';
-  else if (cam === 'on' && ocr === 'loading') statusText = `Preparing the scanner… ${Math.round(progress * 100)}%`;
-  else if (cam === 'on' && ocr === 'error') statusText = 'The scanner could not start. Check the connection and try again.';
-  else if (cam === 'on' && !auto && !status) statusText = 'Tap the round button to read the card';
-  else if (cam === 'on' && !status) statusText = 'Hold a card inside the frame, name at the top';
+  else if (cam === 'on' && eyes === 'loading') statusText = `Preparing the scanner… ${Math.round(progress * 100)}%`;
+  else if (cam === 'on' && eyes === 'error') statusText = 'The scanner could not start. Check the connection, then stop and start the camera.';
 
   return (
     <div className="screen">
@@ -370,23 +361,26 @@ export default function ScanScreen() {
           </button>
         }
       />
-      <div className={`scan-cam${live ? '' : ' off'}`} ref={boxRef} data-camera={cam} data-ocr={ocr}>
+      <div className={`scan-cam${live ? '' : ' off'}`} ref={boxRef} data-camera={cam} data-scanner={eyes}>
         <video ref={videoRef} playsInline muted autoPlay aria-label="Camera" />
         {guide && live ? (
-          <div className="scan-guide" style={{ left: guide.x, top: guide.y, width: guide.w, height: guide.h }} aria-hidden>
-            <div className="scan-guide-title" />
-            <div className="scan-guide-info" />
-          </div>
+          <>
+            <div className="scan-guide" style={{ left: guide.x, top: guide.y, width: guide.w, height: guide.h }} aria-hidden />
+            <svg className="scan-outline" aria-hidden>
+              <polygon ref={outlineRef} data-testid="scan-outline" />
+            </svg>
+          </>
         ) : null}
         {live ? (
           <div className="scan-status" role="status" data-testid="scan-status">
-            {cam === 'starting' || ocr === 'loading' ? <Spinner /> : null} {statusText}
+            {cam === 'starting' || eyes === 'loading' ? <Spinner /> : null}
+            <span className="ellipsis">{statusText}</span>
           </div>
         ) : null}
         {hit ? (
           <div className="scan-hit" data-testid="scan-hit">
             <b>✓ {hit.name}</b> · {hit.label}
-            {signedIn ? (
+            {signedIn && hit.oid ? (
               <div className="small" data-testid="scan-hit-owned">
                 {hitInfo ? `${hitInfo.owned ? `You own ${hitInfo.owned}` : 'Not owned yet'} · in ${placesSummary(hitInfo)}` : 'Not in your collection, decks or lists yet'}
               </div>
@@ -417,8 +411,9 @@ export default function ScanScreen() {
               <p>This browser can't use the camera here. Read a photo instead.</p>
             ) : (
               <p>
-                Hold a card in the frame: the scanner reads its name and, on cards from 2014 on, the set and collector number.
-                Everything runs on this device; the first start downloads the reader (about 5 MB).
+                Hold a card in front of the camera: the scanner knows it by its picture, and its version by the set symbol and
+                the small print at the bottom left. Everything runs on this device; the first start downloads the card table
+                (about 4 MB).
               </p>
             )}
             <div className="row" style={{ gap: 10, justifyContent: 'center' }}>
@@ -440,7 +435,7 @@ export default function ScanScreen() {
             <Toggle checked={auto} onChange={setAuto} label="Read automatically" text="Auto" />
             <Toggle checked={openCard} onChange={setOpenCard} label="Open each card after reading it" text="Open card" />
           </div>
-          <button className="shutter" aria-label="Scan now" disabled={cam !== 'on' || ocr !== 'ready'} onClick={() => void scanOnce(true)}>
+          <button className="shutter" aria-label="Scan now" disabled={cam !== 'on' || eyes !== 'ready'} onClick={scanNow}>
             <span />
           </button>
           <div className="row" style={{ gap: 6 }}>
@@ -485,7 +480,7 @@ export default function ScanScreen() {
         <div className="scan-list" data-testid="scanned-list">
           {items.map((it) => (
             <div className="scan-row" key={it.key} data-testid="scanned-row" data-sid={it.sid} data-set={it.set} data-cn={it.cn} data-how={it.how} data-qty={it.qty}>
-              <button className="scan-main" onClick={() => navigate(`card/${it.sid}`)}>
+              <button className="scan-main" onClick={() => navigate(`card/${it.sid}${scanQuery(it)}`)}>
                 <img className="thumb" src={imageFromId(it.sid, 'small')} alt="" loading="lazy" />
                 <span className="scan-text">
                   <span className="bold ellipsis">
@@ -494,7 +489,7 @@ export default function ScanScreen() {
                   </span>
                   <span className="small muted ellipsis">
                     {it.set.toUpperCase()} #{it.cn} <FinishBadge finish={scannedFinish(it)} c={it.c} />
-                    {howText[it.how]}
+                    {howText[it.how] ? ` · ${howText[it.how]}` : ''}
                   </span>
                   {signedIn ? (
                     <span>{owned.byOracle.get(it.oid) ? <OwnedBadge info={owned.byOracle.get(it.oid)} /> : <span className="badge new">New</span>}</span>
@@ -504,7 +499,7 @@ export default function ScanScreen() {
               <div className="scan-side">
                 <span className="price">{pricing.fmtOf(pricing.value(it.c, scannedFinish(it)))}</span>
                 <span className="row-icons">
-                  <button className="mini-btn" aria-label={`View ${it.name}`} onClick={() => navigate(`card/${it.sid}`)}>
+                  <button className="mini-btn" aria-label={`View ${it.name}`} onClick={() => navigate(`card/${it.sid}${scanQuery(it)}`)}>
                     <IEye />
                   </button>
                   <button className="mini-btn" aria-label={`Add ${it.name}`} onClick={() => setAddKey(it.key)}>
@@ -524,7 +519,7 @@ export default function ScanScreen() {
         </Empty>
       )}
 
-      <AddToListSheet card={addCard} defaultQty={addItem?.qty} onClose={() => setAddKey(null)} />
+      <AddToListSheet card={addCard} defaultQty={addItem?.qty} defaultFinish={addItem && scannedFinish(addItem)} onClose={() => setAddKey(null)} />
       <AddAllSheet open={addAllOpen && items.length > 0} items={items} onClose={() => setAddAllOpen(false)} />
       <Sheet open={settingsOpen} onClose={() => setSettingsOpen(false)} title="Camera">
         <CameraSettingsPanel />
@@ -550,7 +545,7 @@ function AddAllSheet({ open, items, onClose }: { open: boolean; items: ScannedCa
     setBusy(true);
     try {
       const cards = await getCollection(items.map((i) => ({ id: i.sid })));
-      const entries = items.flatMap((it, k) => (cards[k] ? [buildEntry(target.id, cards[k]!, { qty: it.qty })] : []));
+      const entries = items.flatMap((it, k) => (cards[k] ? [buildEntry(target.id, cards[k]!, { qty: it.qty, finish: scannedFinish(it) })] : []));
       await writeEntries(entries);
       setLastList(target.id);
       const n = entries.reduce((s, e) => s + e.qty, 0);
@@ -593,8 +588,8 @@ function AddAllSheet({ open, items, onClose }: { open: boolean; items: ScannedCa
       ) : (
         <div className="stack">
           <p className="small muted">
-            {totals.cards} {totals.cards === 1 ? 'card' : 'cards'} ({totals.rows} different) in Normal, or the only finish a card
-            comes in (such as Surge Foil), your default condition and language. To change one card first, use its + instead.
+            {totals.cards} {totals.cards === 1 ? 'card' : 'cards'} ({totals.rows} different) in the finish shown on the list, your
+            default condition and language. To change one card first, use its + instead.
           </p>
           <div className="field">
             <span>Add to</span>

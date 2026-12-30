@@ -3,13 +3,20 @@
  * list. Kept on this device (localStorage), so it survives switching tabs, app updates and relaunches.
  */
 import { useSyncExternalStore } from 'react';
-import { normalizeForSearch } from './fuzzy';
-import { type InfoRead, pickPrinting, similarity } from './scan';
-import { defaultFinish, getCollection, getNamed, getPrints, snapFromCard } from './scryfall';
+import { defaultFinish, getNamed, getPrinting, NotFoundError, snapFromCard } from './scryfall';
 import type { CardSnap, Finish, ScryfallCard } from './types';
+import type { Found } from './vision/tracker';
 
-/** how the printing was found: set code and collector number read from the card, one of them, or just the name */
+/** what is known about the printing: exactly which one it is, the likeliest of a few, or just the card's name */
 export type ScanHow = 'printing' | 'partial' | 'name';
+
+/** what the scanner saw besides the card itself */
+export interface Seen {
+  /** the star (foil) or dot (normal) after the set code */
+  finish?: 'foil' | 'nonfoil' | null;
+  /** the likeliest printings, when it isn't certain which one it is */
+  maybe?: { set: string; cn: string }[];
+}
 
 export interface ScannedCard {
   key: string;
@@ -26,6 +33,8 @@ export interface ScannedCard {
   finish?: Finish;
   /** last scanned (ms) */
   at: number;
+  /** the printings to choose from, the likeliest first, while it isn't certain which one it is */
+  maybe?: { set: string; cn: string }[];
   /** prices (TCGplayer ids, Scryfall prices) for the price column, and the special finish */
   c: Pick<CardSnap, 'tcg' | 'tcgE' | 'usd' | 'usdF' | 'usdE' | 'eur' | 'eurF' | 'rarity' | 'ft'>;
 }
@@ -33,7 +42,14 @@ export interface ScannedCard {
 export const SCANNED_KEY = 'mtgvault:scanned';
 export const MAX_SCANNED = 300;
 
-export function scannedFromCard(card: ScryfallCard, how: ScanHow, now: number): ScannedCard {
+/** The finish that was seen, if this printing is made in it. */
+function finishFrom(card: ScryfallCard, seen: Seen['finish']): Finish {
+  const made = card.finishes ?? [];
+  const shiny = made.find((f) => f === 'foil') ?? made.find((f) => f === 'etched');
+  return seen === 'foil' && shiny ? (shiny as Finish) : defaultFinish(card);
+}
+
+export function scannedFromCard(card: ScryfallCard, how: ScanHow, now: number, seen: Seen = {}): ScannedCard {
   const s = snapFromCard(card);
   return {
     key: `${card.id}:${now.toString(36)}`,
@@ -45,8 +61,9 @@ export function scannedFromCard(card: ScryfallCard, how: ScanHow, now: number): 
     cn: card.collector_number,
     qty: 1,
     how,
-    finish: defaultFinish(card),
+    finish: finishFrom(card, seen.finish),
     at: now,
+    ...(how === 'partial' && seen.maybe && seen.maybe.length > 1 && { maybe: seen.maybe }),
     c: { tcg: s.tcg, tcgE: s.tcgE, usd: s.usd, usdF: s.usdF, usdE: s.usdE, eur: s.eur, eurF: s.eurF, rarity: s.rarity, ft: s.ft },
   };
 }
@@ -58,9 +75,9 @@ export function scannedFinish(r: ScannedCard): Finish {
   return r.c.usdF != null || r.c.eurF != null ? 'foil' : r.c.usdE != null ? 'etched' : 'nonfoil';
 }
 
-/** Adds a scan to the top of the list; the same printing again becomes one more copy of the existing row. */
+/** Adds a scan to the top of the list; the same printing in the same finish again becomes one more copy of the existing row. */
 export function upsertScanned(list: readonly ScannedCard[], item: ScannedCard): { list: ScannedCard[]; row: ScannedCard } {
-  const i = list.findIndex((x) => x.sid === item.sid);
+  const i = list.findIndex((x) => x.sid === item.sid && scannedFinish(x) === scannedFinish(item));
   if (i < 0) {
     const next = [item, ...list].slice(0, MAX_SCANNED);
     return { list: next, row: item };
@@ -68,9 +85,26 @@ export function upsertScanned(list: readonly ScannedCard[], item: ScannedCard): 
   // a printing read from the card beats a guess from the name
   const prev = list[i];
   const row: ScannedCard = { ...prev, qty: prev.qty + item.qty, at: item.at, how: rank(item.how) > rank(prev.how) ? item.how : prev.how };
+  if (row.how === 'printing') delete row.maybe;
   return { list: [row, ...list.slice(0, i), ...list.slice(i + 1)], row };
 }
+
+/** Another version for a row, chosen by the user; joins the row that already has it. Null when the row is gone. */
+export function swapPrinting(list: readonly ScannedCard[], key: string, card: ScryfallCard): { list: ScannedCard[]; row: ScannedCard } | null {
+  const i = list.findIndex((x) => x.key === key);
+  if (i < 0) return null;
+  const old = list[i];
+  const row: ScannedCard = { ...scannedFromCard(card, 'printing', old.at, { finish: scannedFinish(old) === 'nonfoil' ? 'nonfoil' : 'foil' }), key, qty: old.qty };
+  const j = list.findIndex((x) => x.key !== key && x.sid === row.sid && scannedFinish(x) === scannedFinish(row));
+  if (j < 0) return { list: list.map((x) => (x.key === key ? row : x)), row };
+  const joined: ScannedCard = { ...list[j], qty: list[j].qty + row.qty, how: 'printing' };
+  delete joined.maybe;
+  return { list: list.flatMap((x, k) => (k === i ? [] : [k === j ? joined : x])), row: joined };
+}
 const rank = (h: ScanHow) => (h === 'printing' ? 2 : h === 'partial' ? 1 : 0);
+
+/** For the address of a scanned card's page: whether to ask for the version, and which row a choice changes. */
+export const scanQuery = (row: Pick<ScannedCard, 'key' | 'how'>): string => (row.how === 'printing' ? '' : `?scan=${row.how}&row=${encodeURIComponent(row.key)}`);
 
 export function scannedTotals(list: readonly ScannedCard[]): { cards: number; rows: number } {
   return { cards: list.reduce((n, x) => n + x.qty, 0), rows: list.length };
@@ -112,10 +146,17 @@ export function useScanned(): ScannedCard[] {
   );
 }
 
-export function addScanned(card: ScryfallCard, how: ScanHow): ScannedCard {
-  const { list, row } = upsertScanned(get(), scannedFromCard(card, how, Date.now()));
+export function addScanned(card: ScryfallCard, how: ScanHow, seen?: Seen): ScannedCard {
+  const { list, row } = upsertScanned(get(), scannedFromCard(card, how, Date.now(), seen));
   set(list);
   return row;
+}
+
+/** The user chose the version of a scanned card. Returns the row that has it now. */
+export function chooseVersion(key: string, card: ScryfallCard): ScannedCard | null {
+  const r = swapPrinting(get(), key, card);
+  if (r) set(r.list);
+  return r?.row ?? null;
 }
 
 export function setScannedQty(key: string, qty: number) {
@@ -143,44 +184,22 @@ export function clearScanned(): () => void {
   return () => set([...before, ...get()]);
 }
 
-// ---------------- printing lookup ----------------
+// ---------------- from the scanner to the card ----------------
 
-/** whether a card's name contains / resembles what was read on the title bar */
-function nameAgrees(c: ScryfallCard, read: string): boolean {
-  const want = normalizeForSearch(read);
-  if (want.replace(/ /g, '').length < 4) return false;
-  return [c.name, ...(c.card_faces ?? []).map((f) => f.name)].map(normalizeForSearch).some((n) => n.includes(want) || similarity(n, want) >= 0.6);
-}
-
-/**
- * The printing for a scanned name: the one the set code and collector number point to among the card's printings
- * (see pickPrinting). When they point to a printing this name never had, the name may be misread ("Charge" read off
- * Repair and Recharge with the start cut off): that printing is looked up and used if its name contains what was read.
- * Otherwise Scryfall's default printing of the name. Usually one rate-limited request per new card (the printings,
- * cached), as scanning a pile of cards quickly would otherwise run into Scryfall's limits.
- */
-export async function resolvePrinting(name: string, info: InfoRead, readText = name): Promise<{ card: ScryfallCard; how: ScanHow }> {
-  const hasInfo = info.codes.length > 0 || !!info.cn;
-  let partial: { card: ScryfallCard; how: ScanHow } | null = null;
-  if (hasInfo) {
-    try {
-      const prints = await getPrints({ name, oracle_id: undefined });
-      const pick = pickPrinting(prints, info);
-      if (pick?.how === 'printing') return { card: pick.print, how: 'printing' };
-      if (pick) partial = { card: pick.print, how: 'partial' };
-    } catch {
-      /* printings unavailable (offline, or an unusual name): fall through */
-    }
-    if (!partial && info.cn && info.codes.length) {
-      try {
-        const found = await getCollection(info.codes.slice(0, 3).map((set) => ({ set: set.toLowerCase(), collector_number: info.cn! })));
-        const hit = found.find((c): c is ScryfallCard => !!c && nameAgrees(c, readText));
-        if (hit) return { card: hit, how: 'printing' };
-      } catch {
-        /* unknown set codes or offline */
-      }
-    }
-    if (partial) return partial;
+/** The card's data for what the scanner found, and how sure the printing is. */
+export async function lookUp(found: Found): Promise<{ card: ScryfallCard; how: ScanHow }> {
+  const get = (set: string, cn: string) =>
+    getPrinting(set, cn).catch((e) => {
+      if (e instanceof NotFoundError) return null;
+      throw e;
+    });
+  // printed after the scanner's table was made: as it is written on the card, if that is a printing of this card
+  if (found.printed) {
+    const card = await get(found.printed.set, found.printed.cn);
+    if (card?.name === found.name) return { card, how: 'printing' };
   }
-  return { card: await getNamed(name), how: 'name' };
+  const top = found.versions[0]?.printing;
+  const card = top && (await get(top.set, top.cn));
+  if (card) return { card, how: found.certain ? 'printing' : 'partial' };
+  return { card: await getNamed(found.name), how: 'name' };
 }

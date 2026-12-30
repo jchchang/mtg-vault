@@ -23,25 +23,26 @@ can sign in from any device.
    version picker: "You own 3 · in 1 binder · 1 deck · this printing: 1" and "*My deck* already has 1".
    Printings you own say **Own N** in the version list.
    **Add it:** tap **+** (top right, or next to a specific printing) → pick a binder or deck → quantity → **Add**.
-5. **Scan cards:** tap **Scan** (middle of the tab bar) → **Start camera** and hold one card inside the frame, name at the
-   top, in good light. Each card it reads opens its **card page**, just like from Search: price, links, *Already have
-   it?* ("You own 2 · in 1 binder · 1 deck"), all versions and **+** to add it. On cards printed since mid-2014 it also
-   reads the set code and collector number at the bottom left, so the page opens on that exact printing; otherwise the
-   page says so — pick yours under Versions. **Back** returns to the camera, which kept running, so the next card reads
-   at once. Every card read also goes on the **Scanned** list below the camera, with its price and whether you have it.
-   A card held in view counts once; take it away and show it again for a second copy. **Open card** off = cards only go
-   on the list (faster for a stack of cards). **Auto** off = read only when you tap the round button. **Photo** reads a
-   picture instead (no camera needed). On the list, **+** adds one card (with its count), or **Add all…** puts the whole
-   list in a binder, deck or list (in Normal, or the only finish a card comes in). The Scanned list stays on this device
-   until you clear it. The first start downloads the reader (about 5 MB, once).
+5. **Scan cards:** tap **Scan** (middle of the tab bar) → **Start camera** and hold a card in front of the camera. It
+   doesn't have to be exactly in the frame, straight or upright; the green outline shows that it is found. After a
+   fraction of a second its **card page** opens, just like from Search: price, links, *Already have it?* ("You own 2 · in
+   1 binder · 1 deck"), all versions and **+** to add it. The page opens on the **exact version** you hold: the scanner
+   compares the art and frame, the set symbol, the set code and number at the bottom left and the stamp of promo cards,
+   and sees by the star or dot after the set code whether it is foil. When several versions fit what it saw, the page
+   offers those with a picture: tap yours, and the Scanned list has it too.
+   **Back** returns to the camera, which kept running. Every card also goes on the **Scanned** list below the camera, with
+   its price and whether you have it. A card held in view counts once; take it away and show it again for a second copy.
+   **Open card** off = cards only go on the list (fastest for a stack of cards). **Auto** off = read only when you tap the
+   round button. **Photo** reads a picture instead (no camera needed). On the list, **+** adds one card (with its count),
+   or **Add all…** puts the whole list in a binder, deck or list, each card in the finish shown. The Scanned list stays on
+   this device until you clear it. The first start downloads the card table (about 4 MB, renewed at most once a week).
    *Camera permission:* the camera turns off when you leave the tab, or after a minute on a card page, but the app holds on
    to it, so iPhone asks only once while the app stays open. Coming back with a tap resumes it; after a back swipe, tap
    **Resume camera**. The sliders button (also **Profile → Camera (Scan)**) sets whether the camera starts when you open Scan and
    whether it is kept ready, and shows the one iPhone setting that stops the question at every launch: iPhone doesn't
    remember camera access for Home Screen apps by itself ([WebKit bug 327237](https://bugs.webkit.org/show_bug.cgi?id=327237)).
-   *Tips:* even light, no glare (tilt foils), the card flat and filling the outline. English cards only; cards printed
-   before mid-2014 have no set line, so check their printing. In tests it named 94% of camera-like photos correctly and
-   never added a wrong card when unsure (it reads nothing instead); see *Scanning accuracy* below.
+   *Tips:* no glare on the bottom left corner and the set symbol (tilt foils a little). Any language works. Without a
+   connection the scanner still recognises cards, but needs Scryfall to add them; see *Scanning* below.
 6. **Decks:** **Decks → +** to create one (format *Commander*), or **↑** (import) to paste a decklist.
    Inside any binder, list or deck, type in *Add card by name*: tap a name (or press Return) to **choose the version**
    (every printing with its prices, like the Search tab), or its **+** to add the default printing in one tap.
@@ -76,7 +77,7 @@ can sign in from any device.
 | Card page | Image (flip for double-faced cards), rules text, all printings grouped by set with TCGplayer Low/Mid/Market per finish (Normal, Foil, Etched and ~30 special finishes such as Surge, Textured, Galaxy, Halo or Fracture Foil by name), legality in 16 formats, rulings, Game Changer badge, where you already have it |
 | Already have it? | Before adding, from search or from *Add card by name*: **Own N** / **In …** badges on suggestions, results and recent cards; on the card page, the add sheet and the version picker: total owned (binders), which binders / decks / lists have it (tap to open), copies of this printing, and how many the target deck or list already has; **Own N** on owned printings. Matched by card (any printing) and by exact printing |
 | Prices | Main + second reference price: TCGplayer Market / Low / Mid, Card Kingdom (retail), Cardmarket (trend); shown in US$, NT$ or € (daily exchange rates). Used for totals, card rows, sorting and the version pickers. Refreshed three times a day; "Prices as of …" on Collection |
-| Scan | Camera scanner in its own tab (on-device text recognition, Tesseract.js): reads the card name and, on cards printed since mid-2014, the set code and collector number for the exact printing. Each card read opens its card page as from Search (on that printing, or with a note to pick the printing when it wasn't read); Back resumes scanning at once. Open card off just collects. Auto mode reads each new card once; the shutter button reads on demand; Photo reads a picture. The Scanned list shows price and "already have it", with View, Add (one card, with its count) and Add all to a binder, deck or list; it stays on the device. The camera is off whenever the Scan tab is not showing, except up to a minute under a card page opened from it (so Back doesn't restart it) |
+| Scan | Camera scanner in its own tab: recognises a card by its picture in about 0.2 s, in any language, and its exact version by art, frame, set symbol, the set code and number at the bottom left, foil star and promo stamp; reads the title when the picture isn't clear. Everything runs on the device. Each card opens its card page as from Search; if more than one version fits, the page offers the likely ones to tap. Back resumes scanning at once. Open card off just collects. Auto mode reads each new card once; the shutter button reads on demand; Photo reads a picture. The Scanned list shows version, finish, price and "already have it", with View, Add (one card, with its count) and Add all to a binder, deck or list; it stays on the device. The camera is off whenever the Scan tab is not showing, except up to a minute under a card page opened from it (so Back doesn't restart it) |
 | Prices & links | Per printing and finish: TCGplayer, Card Kingdom and Cardmarket prices, each with an **Open** link to that exact printing; links to MTGGoldfish, Dragon Shield and Scryfall (MTGGoldfish's and Dragon Shield's terms don't allow copying their prices). Links only: no carts. On the card page it is closed until tapped (the closed row shows your main price) and stays as you left it while you're on that card |
 | Collection | Binders (owned cards), lists (wishlists/trades, not counted), "All collection", total value in your main and second price, value split by binder, purchase price total, 30-day value history (TCGplayer Market). Binder/list rows: **👁 View** and **✏️ Edit** |
 | Tabs | Each tab keeps its own screens (e.g. Decks → deck → Stats), section, filters, sort, view mode, scroll position, search text and open sheets, also when the app updates itself (saved on the device). Live data (price settings, edits on other devices, new prices) updates in place. Tap the active tab to go back to its first screen |
@@ -90,20 +91,44 @@ can sign in from any device.
 | Export | ManaBox CSV (exact ManaBox headers), ManaBox/Arena deck text, plain text, missing cards; copy, download or iOS share sheet |
 | Sync & offline | Firebase Authentication + Cloud Firestore with on-device cache: works offline, syncs when back online, updates live across devices. The installed app updates itself (checks when opened, when brought back to the foreground and hourly) |
 
-## Scanning accuracy
+## Scanning
 
-Measured with `e2e/scan-bench.mjs` on 68 cards (two from each of 34 sets, 1995–2025, all frames) through the photo
-reader, which uses the same text recognition and matching as the camera:
+What happens with each camera picture, from coarse to fine (`src/lib/vision/`):
 
-| Pictures | Card named correctly | Exact printing (cards since mid-2014) |
-|---|---|---|
-| Clean card images (Scryfall scans) | 68 of 68 (100%) | 58 of 58 (100%) |
-| Camera-like photos (62% size, turned up to 2.4°, soft, noisy, JPEG, on a table) | 64 of 68 (94%) | 55 of 58 (95%) |
+1. **Small copy of the picture:** a small neural network finds the card's four corners, a second one corrects them.
+2. **Which card:** the straightened card, shrunk to 40 × 56 pixels, becomes 96 numbers that are compared with those of all
+   71,000 different card pictures. If it isn't clearly one of them (glare, a finger), the **title** is read as text
+   ([Tesseract.js](https://github.com/naptha/tesseract.js)) while the pictures go on.
+3. **Which version:** now the full picture, but only the small parts that matter: the line at the bottom left (number,
+   rarity, set code, dot or star), the set symbol, and the corner of the art where promo cards have a stamp. Each version
+   the card was ever printed in is scored by how well it explains all of that. A clue that can't be made out changes
+   nothing, and a sign misread costs a little.
+4. **Sure or not:** a card counts when two pictures agree; the version when it is at least 90% likely, or after 0.8 seconds
+   the likeliest one, marked *check the version*.
 
-No wrong card in either set: the misses are 1995–2001 frames (different fonts), which the scanner leaves unread rather
-than guessing. A real phone camera gives a sharper picture than the camera-like set, but glare on foils, low light and
-a moving card make it worse; the camera adds a card only when it reads the same name twice in a row (or reads a long
-name exactly). These are test pictures, not a measurement on a real iPhone.
+The picture comes before the words because it is the quicker and surer one: a few hundredths of a second in any language,
+where reading the title takes 0.1 to 0.4 seconds and gets 70–88% of them.
+
+`e2e/scan-bench.mjs` shows 68 real card images (two from each of 34 sets, 1995–2025, all frames) to the whole app through
+a pretend camera, turned, tilted, soft, dark, noisy and trembling (Chromium on a desktop processor, all numbers from
+December 30, 2026):
+
+| Pictures | Right card | Exact version | Result on the screen after (9 of 10 cards) |
+|---|---|---|---|
+| Good | 68 of 68 | 67 of 68 | 0.22 s (0.32 s) |
+| Typical | 68 of 68 | 68 of 68 | 0.21 s (0.32 s) |
+| Poor | 68 of 68 | 68 of 68 | 0.20 s (0.32 s) |
+
+A harder test takes 1,800 single pictures of 600 printings picked at random, promos and oddities included: 99% right card,
+94% exact version; where the app was certain (89% of them) it was right in 99%. 22 photos from a real iPhone 16 Pro (21
+German cards, 1 English): all 22 cards and exact versions right.
+
+What it can't tell apart, because the cards look the same in Scryfall's pictures: 1993–1997 core sets without a set symbol
+(Revised, Fourth Edition …), Alpha and Beta, prerelease promos since 2021 (Scryfall's pictures don't show their date), and
+the like. Then it takes the more common one and, where several are likely, asks.
+
+The networks are trained on simulated camera pictures made from Scryfall's card images (`scripts/scan-train/`), and are
+0.35 MB in the app.
 
 ## ManaBox compatibility
 
@@ -131,9 +156,14 @@ name exactly). These are test pictures, not a measurement on a real iPhone.
   The Bank of Taiwan rate board is tried first, but it blocks automated downloads.
 * MTGGoldfish and Dragon Shield: links only. Their terms of use don't allow copying or republishing their prices.
 * Two-card combos: [Commander Spellbook](https://commanderspellbook.com); mass land denial / extra turns / tutors: Scryfall Tagger.
-* Card scanning: [Tesseract.js](https://github.com/naptha/tesseract.js) 7 (Apache-2.0) with the English LSTM model, served from
-  this site (`/ocr/<version>/`, copied from npm at build time). Pictures are read on the device and never uploaded; only the
-  card name / set / number go to Scryfall to look the card up.
+* The scanner's card table: `data/scan.bin.gz` (3.9 MB, kept on the device for a week) has the look of all 71,000 different
+  card pictures, the 108,000 printings that share them, and 1,100 set symbols by rarity. It is computed from Scryfall's
+  pictures (`default_cards` bulk data and the image server, which has no rate limit); `data/scan-refs.bin` keeps the results
+  for the next build, which then only reads the pictures of new cards. The first build, or one with changed networks, reads
+  all of them (about 3 minutes).
+* Card scanning: pictures never leave the device; only the set and number go to Scryfall to get the card's data. The text
+  reader is [Tesseract.js](https://github.com/naptha/tesseract.js) 7 (Apache-2.0) with the English LSTM model, served from this
+  site (`/ocr/<version>/`, copied from npm at build time, about 7 MB) and only downloaded when a title has to be read.
 
 These upstream APIs don't allow browser (CORS) access, so `.github/workflows/deploy.yml` fetches them three times a day,
 at 22:45, 06:45 and 14:45 UTC (06:45, 14:45 and 22:45 in Taipei), and publishes static JSON with the site.
@@ -147,7 +177,7 @@ the other runs pick up Card Kingdom changes and cover a skipped scheduled run. T
 React 19 + TypeScript + Vite (PWA)      GitHub Pages (static hosting)
         │                                      ▲
         ├── Scryfall API (cards, prints)        │ 3×/day: build-data.mjs → data/prices.json, stores.json,
-        ├── data/* (prices, bracket, …)  ───────┘        treatments.json, thumbs.bin, bracket.json,
+        ├── data/* (prices, bracket, …)  ───────┘        treatments.json, thumbs.bin, scan.bin.gz, bracket.json,
         │                                                meta.json (incl. exchange rates)
         └── Firebase Auth + Cloud Firestore (users/{uid}/lists, users/{uid}/entries, meta/history)
 ```
@@ -161,8 +191,12 @@ React 19 + TypeScript + Vite (PWA)      GitHub Pages (static hosting)
 * `src/lib/store.ts` – auth + Firestore sync · `firestore.rules` – per-user security rules
 * `src/lib/nav.ts` – per-tab navigation rules · `src/lib/router.ts` – tab stacks, history, saved tab state and scroll
 * `src/lib/owned.ts` – "already have it" index (by card and by printing) · `src/components/Owned.tsx` – badges and panel
-* `src/lib/scan.ts` – name matching, set / collector-number parsing, camera read and on/off rules · `src/lib/ocr.ts` – Tesseract.js worker
-  and image preparation · `src/lib/scanned.ts` – the Scanned list · `src/screens/ScanScreen.tsx` – camera UI
+* `src/lib/vision/` – the scanner: `corners.ts` finds the card, `fingerprint.ts` compares its picture, `setline.ts` and
+  `symbol.ts` read the details, `version.ts` ranks the versions, `read.ts` does all of it for one picture, `tracker.ts` and
+  `session.ts` add up several, `table.ts` is the card table's format (also used by the data build, `scripts/lib/scan-*.mjs`),
+  `nn.ts` runs the networks, `scanner.ts` and `scan-worker.ts` keep it all off the main thread
+* `src/lib/scan.ts` – card names in the title's text, camera on/off rules · `src/lib/ocr.ts` – Tesseract.js worker ·
+  `src/lib/scanned.ts` – the Scanned list · `src/screens/ScanScreen.tsx` – camera UI
 * `src/lib/camera.ts` – keeps one camera for the whole app and pauses it instead of stopping it, so iPhone doesn't ask again;
   the iOS rules it relies on are written there and modelled in its tests
 * `src/lib/scryfall.ts` – Scryfall client within its [rate limits](https://scryfall.com/docs/api/rate-limits) (search, named
@@ -170,11 +204,11 @@ React 19 + TypeScript + Vite (PWA)      GitHub Pages (static hosting)
 
 ## Development
 
-Needs Node 22.18 or newer (the data build imports two of the app's TypeScript files).
+Needs Node 22.18 or newer (the data build imports some of the app's TypeScript files).
 
 ```bash
 npm ci
-npm run data        # fetch daily data into public/data (prices, bracket inputs)
+npm run data        # fetch daily data into public/data (add -- --fallback-base <live site>/data to reuse its card table)
 npm run dev         # http://localhost:5173/mtg-vault/
 npm test            # unit tests (rules, brackets, ManaBox formats, parsers, search, prices, finishes, tabs, ownership, scanning, camera)
 npm run typecheck
@@ -184,7 +218,7 @@ node e2e/update.mjs [work-dir]             # auto-update check: three builds, co
 node e2e/scan.mjs <url> <work-dir>         # Scan tab with Chromium's fake camera playing a card (needs ffmpeg, ImageMagick)
 node e2e/camera.mjs <url> <screenshot-dir>   # iPhone's camera rules: asked once while the app is open; camera settings
 node e2e/finishes.mjs <url> <screenshot-dir> # special finishes, pictures in the search list (no account)
-node e2e/scan-bench.mjs <url> <work-dir>   # scan accuracy on 68 real cards from 34 sets, clean and camera-like
+node e2e/scan-bench.mjs <url> <work-dir>   # how exact and how fast scanning is, on 68 real card images from 34 sets
 ```
 
 MTG Vault is unofficial Fan Content permitted under the Wizards of the Coast Fan Content Policy. Not approved/endorsed by Wizards.

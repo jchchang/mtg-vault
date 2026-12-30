@@ -66,6 +66,8 @@ function ocrFiles(): Plugin {
 
 export default defineConfig({
   base,
+  // the scanner's networks (src/assets/scan-nets.bin)
+  assetsInclude: ['**/*.bin'],
   define: {
     __APP_VERSION__: JSON.stringify(appVersion()),
     __APP_DATE__: JSON.stringify(appDate()),
@@ -100,7 +102,7 @@ export default defineConfig({
         // itself when it injects the registration (injectRegister 'auto'); src/main.tsx registers instead.
         skipWaiting: true,
         clientsClaim: true,
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}', 'assets/*.bin'],
         globIgnores: ['data/**', 'ocr/**'],
         navigateFallback: `${base}index.html`,
         navigateFallbackDenylist: [/\/data\//],

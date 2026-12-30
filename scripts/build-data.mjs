@@ -9,6 +9,9 @@
  *   treatments.json  Special finishes (surge foil, textured foil, …) by TCGplayer product id (Scryfall bulk data),
  *                 for cards saved before the app stored them
  *   thumbs.bin    Which picture belongs to a card name, for the type-ahead lists (Scryfall bulk data)
+ *   scan.bin.gz   The scanner's table: what every card looks like, its printings and their set symbols, computed from
+ *                 Scryfall's pictures. scan-refs.bin holds the same numbers for the next build, which then only fetches
+ *                 the pictures of new cards; without it (the first time) all of them, about 71,000 small ones
  *   bracket.json  Commander bracket inputs: Game Changers, mass land denial, extra turns,
  *                 tutors (Scryfall Tagger) and two-card combos (Commander Spellbook)
  *   meta.json     Timestamps + counts + Bank of Taiwan exchange rates, polled by the app to know when to refresh
@@ -18,13 +21,15 @@
  * If an upstream source fails, the previous deployed file is downloaded from
  * --fallback-base so a transient outage never ships an empty dataset.
  */
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
 import { Readable } from 'node:stream';
-import { createGunzip } from 'node:zlib';
+import { createGunzip, gzipSync } from 'node:zlib';
 import { ThumbDB } from '../src/lib/thumbs.ts';
 import { buildThumbs, buildTreatments } from './lib/catalog.mjs';
+import { netsName, pictureService } from './lib/scan-pictures.mjs';
+import { buildScanTable, readScanRefs } from './lib/scan-table.mjs';
 import { buildStoreTable, encodeStoreTable, parseBotRates } from './lib/stores.mjs';
 
 const args = Object.fromEntries(
@@ -35,7 +40,7 @@ const args = Object.fromEntries(
 );
 const OUT = args.out || 'public/data';
 const FALLBACK = args['fallback-base'] || '';
-const UA = 'MTGVault-DataBuilder/1.0 (+https://github.com/jchchang/mtg-vault)';
+const UA = process.env.BUILD_USER_AGENT || 'MTGVault-DataBuilder/1.0 (+https://github.com/jchchang/mtg-vault)';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -232,16 +237,35 @@ async function* scryfallBulkCards(info) {
   }
 }
 
-/** Every printing, with only the fields the tables need: downloaded once, used for stores.json and treatments.json. */
+/** Every printing, with only the fields the tables need: downloaded once, used for stores.json, treatments.json and scan.bin. */
 let printings = null;
 function loadPrintings() {
   printings ??= (async () => {
     const { json: info } = await fetchJson('https://api.scryfall.com/bulk-data/default-cards');
     const cards = [];
+    /** one side's picture */
+    const side = (o) => ({ illustration_id: o.illustration_id, image_uris: o.image_uris && { thumb: o.image_uris.thumb } });
     for await (const c of scryfallBulkCards(info)) {
       cards.push({
         id: c.id,
         name: c.name,
+        set: c.set,
+        set_type: c.set_type,
+        collector_number: c.collector_number,
+        released_at: c.released_at,
+        layout: c.layout,
+        lang: c.lang,
+        rarity: c.rarity,
+        frame: c.frame,
+        border_color: c.border_color,
+        frame_effects: c.frame_effects,
+        full_art: c.full_art,
+        oversized: c.oversized,
+        variation: c.variation,
+        games: c.games,
+        image_status: c.image_status,
+        ...side(c),
+        card_faces: c.card_faces?.map(side),
         tcgplayer_id: c.tcgplayer_id,
         tcgplayer_etched_id: c.tcgplayer_etched_id,
         finishes: c.finishes,
@@ -277,6 +301,44 @@ async function fetchThumbFile(url) {
   const file = await res.arrayBuffer();
   new ThumbDB(file); // throws if it isn't the table
   return file;
+}
+
+// ---- the scanner's table ----
+
+const SCAN_FILES = ['scan.bin.gz', 'scan-refs.bin'];
+
+async function fetchBytes(url) {
+  const res = await fetch(url, { headers: { 'User-Agent': UA } });
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/** Both files as they are live now. */
+async function fetchScanFiles(url) {
+  const [table, refs] = await Promise.all(SCAN_FILES.map((f) => fetchBytes(url.replace(/[^/]*$/, f))));
+  readScanRefs(refs); // throws if it isn't the file
+  return { table, refs, stats: null };
+}
+
+async function buildScan() {
+  const [{ cards }, { json: sets }, netsFile] = await Promise.all([loadPrintings(), fetchJson('https://api.scryfall.com/sets'), readFile(new URL('../src/assets/scan-nets.bin', import.meta.url))]);
+  let refs = null;
+  try {
+    if (FALLBACK) refs = readScanRefs(await fetchBytes(`${FALLBACK.replace(/\/$/, '')}/scan-refs.bin`));
+  } catch (e) {
+    console.log(`  no fingerprints from an earlier build (${e.message}): reading all pictures`);
+  }
+  const nets = netsFile.buffer.slice(netsFile.byteOffset, netsFile.byteOffset + netsFile.byteLength);
+  const r = await buildScanTable({
+    cards,
+    sets: Object.fromEntries(sets.data.map((s) => [s.code, { icon: s.icon_svg_uri.replace(/^.*\/|\?.*$/g, '') }])),
+    refs,
+    nets: netsName(nets),
+    compute: pictureService({ netsFile: nets, userAgent: UA }),
+  });
+  console.log(`  scan: ${JSON.stringify(r.stats)}`);
+  if (r.stats.looks < 60000) throw new Error(`Suspiciously few card pictures: ${r.stats.looks} (${r.stats.failed} could not be read)`);
+  return { ...r, table: gzipSync(r.table, { level: 9 }) };
 }
 
 async function buildStores() {
@@ -359,12 +421,13 @@ async function main() {
       return { ...json.fx, fresh: false };
     }
   };
-  const [prices, bracket, stores, treatments, thumbs, fx] = await Promise.all([
+  const [prices, bracket, stores, treatments, thumbs, scan, fx] = await Promise.all([
     withFallback('prices.json', buildPrices),
     withFallback('bracket.json', buildBracket),
     withFallback('stores.json', buildStores),
     withFallback('treatments.json', buildTreatmentFile, { empty: { v: 1, updated: new Date().toISOString(), tags: [], r: [] } }),
     withFallback('thumbs.bin', buildThumbFile, { empty: new ArrayBuffer(0), read: fetchThumbFile }),
+    withFallback('scan.bin.gz', buildScan, { read: fetchScanFiles }),
     fxBuilder(),
   ]);
   await writeFile(path.join(OUT, 'prices.json'), JSON.stringify(prices.data));
@@ -372,6 +435,8 @@ async function main() {
   await writeFile(path.join(OUT, 'stores.json'), JSON.stringify(stores.data));
   await writeFile(path.join(OUT, 'treatments.json'), JSON.stringify(treatments.data));
   await writeFile(path.join(OUT, 'thumbs.bin'), new Uint8Array(thumbs.data));
+  await writeFile(path.join(OUT, SCAN_FILES[0]), scan.data.table);
+  await writeFile(path.join(OUT, SCAN_FILES[1]), scan.data.refs);
   const meta = {
     v: 1,
     built: new Date().toISOString(),
@@ -385,6 +450,7 @@ async function main() {
     fx,
     treatments: { updated: treatments.data.updated, fresh: treatments.fresh, count: treatments.data.r.length / 2 },
     thumbs: { fresh: thumbs.fresh, bytes: thumbs.data.byteLength },
+    scan: { fresh: scan.fresh, bytes: scan.data.table.byteLength, ...scan.data.stats },
     bracket: {
       updated: bracket.data.updated,
       fresh: bracket.fresh,
