@@ -4,6 +4,7 @@ import { type ImportItem, itemsFromLines, itemsFromRows, type ResolveResult, res
 import { parseCollectionCsv, toManaBoxCollectionCsv, toManaBoxListCsv } from '../lib/manabox';
 import { navigate } from '../lib/router';
 import { buildEntry, createList, store, updateList, useStore, writeEntries } from '../lib/store';
+import { finishLabel } from '../lib/treatments';
 import { type CardList, type Entry, FORMATS, type ListType } from '../lib/types';
 import { ICopy, IDownload, IShare, IUpload } from './icons';
 import { errorToast, Sheet, Spinner, toast, Toggle } from './ui';
@@ -307,7 +308,7 @@ export function ImportSheet(props: { open: boolean; onClose: () => void; list?: 
               <div key={i} className="row small" style={{ padding: '3px 0' }}>
                 <span className="bold" style={{ width: 30 }}>{r.qty}×</span>
                 <span className="grow ellipsis">{r.card.name}</span>
-                <span className="dim">{r.card.set.toUpperCase()} #{r.card.collector_number}{r.finish !== 'nonfoil' ? ` · ${r.finish}` : ''}</span>
+                <span className="dim">{r.card.set.toUpperCase()} #{r.card.collector_number}{r.finish !== 'nonfoil' ? ` · ${finishLabel(r.card, r.finish)}` : ''}</span>
               </div>
             ))}
             {res.ok.length > 40 ? <div className="small dim">…and {res.ok.length - 40} more</div> : null}

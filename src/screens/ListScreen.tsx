@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { IChart, IChevron, ICopy, IDownload, IEdit, IEye, IHand, IList, IMore, IPlus, ISearch, IShield, ITrash, IUpload } from '../components/icons';
+import { FinishBadge } from '../components/FinishBadge';
 import { ExportSheet, ImportSheet, ListEditSheet } from '../components/ListSheets';
 import { OwnedBadge, OwnedPanel, useOwned } from '../components/Owned';
 import { StorePrices } from '../components/StorePrices';
-import { FINISH_LABEL, VersionList } from '../components/VersionList';
+import { VersionList } from '../components/VersionList';
 import { ColorPips, Empty, errorToast, Header, Loading, ManaCost, Sheet, Stepper, toast, Toggle } from '../components/ui';
 import { badgesFor, type BracketData, bracketForEntries, bracketImpact, deckCardBadges, impactText } from '../lib/bracket';
 import { commanderEligibility } from '../lib/commander';
@@ -14,9 +15,10 @@ import { formatPaid } from '../lib/prices';
 import { PRICE_SOURCES, type PriceSource, type Pricing } from '../lib/pricing';
 import { infoForName } from '../lib/owned';
 import { navigate, usePaneState, useRoute } from '../lib/router';
-import { cardImage, finishesOf, getCard, getNamed, getPrints, snapFromCard } from '../lib/scryfall';
+import { cardImage, defaultFinish, finishesOf, getCard, getNamed, getPrints, snapFromCard } from '../lib/scryfall';
 import { primaryType } from '../lib/stats';
 import { addCard, copyEntries, deleteEntries, deleteList, duplicateList, setQty, updateEntry, useStore } from '../lib/store';
+import { finishLabel, PLAIN, savedFinishLabel } from '../lib/treatments';
 import { BOARDS, type Board, type CardList, CONDITIONS, type Condition, type Entry, FORMATS, type ScryfallCard } from '../lib/types';
 import { AddToListSheet } from './CardScreen';
 import { DeckCheck, DeckStatsPanel, SampleHand } from './DeckPanels';
@@ -383,7 +385,7 @@ function EntryRow({
         <div className="meta">
           {compact ? null : <ManaCost cost={e.c.mana.split(' // ')[0]} />}
           <span>{e.set.toUpperCase()} #{e.cn}</span>
-          {e.finish !== 'nonfoil' ? <span className={`badge ${e.finish}`}>{e.finish === 'foil' ? 'Foil' : 'Etched'}</span> : null}
+          <FinishBadge finish={e.finish} c={e.c} />
           {cond && cond !== 'NM' ? <span>{cond}</span> : null}
           {e.lang !== 'en' ? <span>{e.lang.toUpperCase()}</span> : null}
           {e.proxy ? <span className="badge proxy">Proxy</span> : null}
@@ -450,9 +452,8 @@ function QuickAdd({ list }: { list: CardList }) {
       const isDeck = list.type === 'deck';
       const hasCommander = entries.some((e) => e.l === list.id && e.board === 'commander');
       const board: Board = isDeck && list.format === 'commander' && !hasCommander && commanderEligibility(card).ok ? 'commander' : 'main';
-      const fs = finishesOf(card);
       const impact = isCommanderList(list) ? deckImpact(entries, list, card.name, bracketData) : '';
-      await addCard(list.id, card, { board, finish: fs.includes('nonfoil') ? 'nonfoil' : fs[0] });
+      await addCard(list.id, card, { board });
       toast(`Added ${card.name}${board === 'commander' ? ' as commander' : ''}${impact ? ` — ${impact}` : ''}`, impact ? { duration: 6000 } : {});
       setQ('');
     } catch (e) {
@@ -580,6 +581,7 @@ function VersionPickerSheet({ name, list, onClose, onAdded }: { name: string | n
 
 function EntrySheet({ entry, onClose }: { entry: Entry | null; onClose: () => void }) {
   const lists = useStore((s) => s.lists);
+  const treatments = useStore((s) => s.treatments);
   const pricing = usePricing();
   const [card, setCard] = useState<ScryfallCard | null>(null);
   const [prints, setPrints] = useState<ScryfallCard[] | null>(null);
@@ -640,7 +642,8 @@ function EntrySheet({ entry, onClose }: { entry: Entry | null; onClose: () => vo
           {!prints ? <Loading /> : null}
           {prints?.map((pr) => {
             const snap = snapFromCard(pr);
-            const fin = finishesOf(pr).includes(entry.finish) ? entry.finish : finishesOf(pr)[0];
+            const fin = finishesOf(pr).includes(entry.finish) ? entry.finish : defaultFinish(pr);
+            const finName = finishLabel(pr, fin);
             const main = pricing.value(snap, fin);
             const second = pricing.second ? pricing.value(snap, fin, pricing.second) : null;
             return (
@@ -648,7 +651,7 @@ function EntrySheet({ entry, onClose }: { entry: Entry | null; onClose: () => vo
                 <img className="thumb" src={cardImage(pr, 'small') ?? ''} alt="" loading="lazy" />
                 <div className="grow" style={{ minWidth: 0 }}>
                   <div className="small bold ellipsis">{pr.set_name}</div>
-                  <div className="tiny muted">{pr.set.toUpperCase()} #{pr.collector_number} · {pr.released_at?.slice(0, 4)}</div>
+                  <div className="tiny muted">{pr.set.toUpperCase()} #{pr.collector_number} · {pr.released_at?.slice(0, 4)}{finName !== PLAIN.nonfoil ? ` · ${finName}` : ''}</div>
                 </div>
                 <div className="tiny tnum" style={{ textAlign: 'right' }}>
                   {pricing.second ? <div style={{ color: 'var(--low)' }}>{SHORT_TAG[pricing.second]} {pricing.fmtOf(second, pricing.second)}</div> : null}
@@ -673,7 +676,7 @@ function EntrySheet({ entry, onClose }: { entry: Entry | null; onClose: () => vo
           <div className="chips">
             {finishes.map((f) => (
               <button key={f} className={`chip ${entry.finish === f ? 'active' : ''}`} onClick={() => f !== entry.finish && run(() => updateEntry(entry, { finish: f }), 'Updated').then(onClose)}>
-                {FINISH_LABEL[f]}
+                {card ? finishLabel(card, f) : savedFinishLabel(f, entry.c, treatments)}
               </button>
             ))}
           </div>

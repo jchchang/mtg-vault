@@ -5,8 +5,6 @@ export type ListType = 'binder' | 'list' | 'deck';
 /** ManaBox condition values (exported/imported verbatim). */
 export type Condition = 'mint' | 'near_mint' | 'excellent' | 'good' | 'light_played' | 'played' | 'poor';
 
-export const FINISH_LABEL: Record<Finish, string> = { nonfoil: 'Normal', foil: 'Foil', etched: 'Etched' };
-
 export const CONDITIONS: { value: Condition; label: string; short: string }[] = [
   { value: 'mint', label: 'Mint', short: 'M' },
   { value: 'near_mint', label: 'Near Mint', short: 'NM' },
@@ -61,6 +59,8 @@ export interface CardSnap {
   legal?: string | null;
   layout?: string;
   pt?: string | null;
+  /** special finish tag ("surgefoil"; null = plain); missing on cards saved before December 30, 2026 (see treatments.ts) */
+  ft?: string | null;
 }
 
 export interface Entry {

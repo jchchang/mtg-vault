@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { IChevron, IExternal, IFlip, IPlus } from '../components/icons';
 import { OwnedPanel } from '../components/Owned';
 import { StorePrices } from '../components/StorePrices';
-import { FINISH_LABEL, VersionList } from '../components/VersionList';
+import { VersionList } from '../components/VersionList';
 import { Empty, errorToast, Header, Loading, ManaCost, RulesText, Sheet, Stepper, toast, Toggle } from '../components/ui';
 import { bracketImpact, GC_CATEGORY_LABEL, impactText } from '../lib/bracket';
 import { commanderEligibility } from '../lib/commander';
@@ -10,8 +10,9 @@ import { useLocalStorage, usePricing } from '../lib/hooks';
 import { LANG_LABELS, parsePrice } from '../lib/normalize';
 import { PRICE_SOURCES } from '../lib/pricing';
 import { navigate, usePaneState, useRoute } from '../lib/router';
-import { cardImage, finishesOf, getCard, getNamed, getPrints, getRulings, hasBackFace, type Ruling, snapFromCard } from '../lib/scryfall';
+import { cardImage, defaultFinish, finishesOf, getCard, getNamed, getPrints, getRulings, hasBackFace, type Ruling, snapFromCard } from '../lib/scryfall';
 import { addCard, createList, useStore } from '../lib/store';
+import { finishLabel, PLAIN } from '../lib/treatments';
 import { type Board, CONDITIONS, type Condition, type Finish, type ScryfallCard } from '../lib/types';
 import type { RecentCard } from './SearchScreen';
 
@@ -122,8 +123,9 @@ export default function CardScreen() {
   const img = cardImage(card, 'large', face) ?? cardImage(card, 'normal', face);
   const art = cardImage(card, 'art_crop', face);
   const elig = commanderEligibility(card);
-  /** the finish the closed Prices & links row prices (Normal when the printing has it) */
-  const mainFinish = finishesOf(card)[0];
+  /** the finish the closed Prices & links row prices, named unless it is Normal */
+  const mainFinish = defaultFinish(card);
+  const mainFinishName = finishLabel(card, mainFinish);
 
   return (
     <div className="screen">
@@ -193,16 +195,16 @@ export default function CardScreen() {
           <button type="button" className="prices-head" aria-expanded={pricesOpen} aria-controls={pricesId} onClick={() => setPricesOpen((o) => !o)}>
             <span className="prices-title">
               <span>Prices &amp; links</span>
-              <span className="tiny muted ellipsis">
-                {card.set_name} · #{card.collector_number}
+              {/* a long set name is cut off, the number never is */}
+              <span className="tiny muted prices-set">
+                <span className="ellipsis">{card.set_name}</span>
+                <span>&nbsp;· #{card.collector_number}</span>
               </span>
             </span>
             <span className="prices-main" data-testid="prices-main">
               <span className="prices-val tnum">{pricing.fmtOf(pricing.value(snapFromCard(card), mainFinish))}</span>
-              <span className="tiny muted">
-                {pricing.label()}
-                {mainFinish !== 'nonfoil' ? ` · ${FINISH_LABEL[mainFinish]}` : ''}
-              </span>
+              <span className="tiny muted">{pricing.label()}</span>
+              {mainFinishName !== PLAIN.nonfoil ? <span className="tiny prices-finish">{mainFinishName}</span> : null}
             </span>
             <IChevron className="chev" />
           </button>
@@ -324,8 +326,7 @@ export function AddToListSheet({
   useEffect(() => {
     if (!card) return;
     setQty(defaultQty && defaultQty > 0 ? defaultQty : 1);
-    const fs = finishesOf(card);
-    setFinish(fs.includes('nonfoil') ? 'nonfoil' : fs[0]);
+    setFinish(defaultFinish(card));
     setCond(settings.defaultCondition);
     setLang(settings.defaultLang);
     setPrice('');
@@ -455,7 +456,7 @@ export function AddToListSheet({
             <div className="chips">
               {finishesOf(card).map((f) => (
                 <button key={f} className={`chip ${finish === f ? 'active' : ''}`} onClick={() => setFinish(f)}>
-                  {FINISH_LABEL[f]} · {pricing.fmtOf(pricing.value(snap, f))}
+                  {finishLabel(card, f)} · {pricing.fmtOf(pricing.value(snap, f))}
                 </button>
               ))}
             </div>

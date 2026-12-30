@@ -4,7 +4,8 @@
  * retried, and results are cached in memory + IndexedDB where useful.
  */
 import { cached, idbGet, idbSet } from './idb';
-import type { CardSnap, ScryfallCard } from './types';
+import { treatmentTag } from './treatments';
+import type { CardSnap, Finish, ScryfallCard } from './types';
 
 const API = 'https://api.scryfall.com';
 let chain: Promise<unknown> = Promise.resolve();
@@ -342,10 +343,17 @@ export function snapFromCard(card: ScryfallCard): CardSnap {
     legal: card.legalities?.commander ?? null,
     layout: card.layout,
     pt: card.power != null ? `${card.power}/${card.toughness}` : front?.power != null ? `${front.power}/${front.toughness}` : null,
+    ft: treatmentTag(card),
   };
 }
 
-export function finishesOf(card: ScryfallCard): ('nonfoil' | 'foil' | 'etched')[] {
-  const f = (card.finishes ?? ['nonfoil']).filter((x): x is 'nonfoil' | 'foil' | 'etched' => ['nonfoil', 'foil', 'etched'].includes(x));
+export function finishesOf(card: ScryfallCard): Finish[] {
+  const f = (card.finishes ?? ['nonfoil']).filter((x): x is Finish => ['nonfoil', 'foil', 'etched'].includes(x));
   return f.length ? f : ['nonfoil'];
+}
+
+/** The finish to add or price when none was chosen: Normal if the printing has it, else what it does come in. */
+export function defaultFinish(card: ScryfallCard): Finish {
+  const f = finishesOf(card);
+  return f.includes('nonfoil') ? 'nonfoil' : f[0];
 }

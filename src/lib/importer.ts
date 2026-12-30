@@ -5,7 +5,7 @@
  */
 import type { ParsedLine } from './decklist';
 import type { ImportRow } from './manabox';
-import { getCollection, getNamed, type Identifier } from './scryfall';
+import { defaultFinish, finishesOf, getCollection, getNamed, type Identifier } from './scryfall';
 import type { Board, Condition, Finish, ScryfallCard } from './types';
 
 export interface ImportItem {
@@ -148,9 +148,8 @@ export async function resolveItems(items: ImportItem[], onProgress?: (done: numb
     }
     let finish = it.finish;
     let finishAdjusted = false;
-    const finishes = card.finishes ?? ['nonfoil'];
-    if (!finishes.includes(finish)) {
-      finish = finishes.includes('nonfoil') ? 'nonfoil' : (finishes[0] as Finish);
+    if (!finishesOf(card).includes(finish)) {
+      finish = defaultFinish(card);
       finishAdjusted = true;
     }
     ok.push({ ...it, card, finish, finishAdjusted });

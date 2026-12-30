@@ -527,6 +527,38 @@ try {
   const scan2 = await scanPhoto();
   ok('Add all puts the scanned cards in the binder and empties the Scanned list', /You own 4/.test(scan2.owned), scan2.owned);
 
+  // a card that only exists in surge foil, scanned by an older version of the app (no finish stored): Add all saves it as
+  // what it is (it used to become a Normal copy without a price)
+  await d2.page.evaluate(() => {
+    const c = { tcg: 517966, tcgE: null, usd: null, usdF: 300, usdE: null, eur: null, eurF: null, rarity: 'mythic' };
+    localStorage.setItem('mtgvault:scanned', JSON.stringify([{ key: 'ring:1', sid: '6e817a37-235f-46fd-b857-9003b2264d10', oid: 'ring', name: 'The One Ring', set: 'ltr', setName: 'The Lord of the Rings: Tales of Middle-earth', cn: '791', qty: 1, how: 'printing', at: 1, c }]));
+  });
+  await d2.page.reload();
+  await d2.page.waitForFunction(() => /#791 Surge Foil/.test(document.querySelector('.pane:not([hidden]) [data-testid="scanned-row"]')?.textContent.replace(/\s+/g, ' ') || ''), null, { timeout: 30000 });
+  await d2.page.getByRole('button', { name: 'Add all…' }).click();
+  await d2.page.locator('.sheet button.chip', { hasText: 'My Binder' }).click();
+  await d2.page.locator('.sheet button.primary', { hasText: 'Add 1 to My Binder' }).click();
+  await d2.page.locator('.toast button', { hasText: 'View' }).click();
+  await d2.page.waitForSelector('.header h1 >> text=My Binder');
+  const ring = d2.page.locator('.entry-row:visible', { hasText: 'The One Ring' });
+  await ring.waitFor({ timeout: 30000 });
+  await d2.page.waitForFunction(() => /\$[1-9]/.test([...document.querySelectorAll('.pane:not([hidden]) .entry-row')].find((r) => /The One Ring/.test(r.textContent))?.querySelector('.price')?.textContent || ''), null, { timeout: 30000 }).catch(() => undefined);
+  const ringRow = (await ring.innerText()).replace(/\s+/g, ' ');
+  await shot(d2.page, 'surge-foil-in-binder');
+  await d2.page.getByRole('button', { name: 'Edit The One Ring' }).click();
+  await d2.page.locator('.sheet .field', { hasText: 'Finish' }).locator('.chip', { hasText: 'Surge Foil' }).waitFor({ timeout: 30000 });
+  const finishChips = await d2.page.locator('.sheet .field', { hasText: 'Finish' }).locator('.chip').allInnerTexts();
+  await d2.page.locator('.sheet').last().getByRole('button', { name: 'Close' }).click();
+  await d2.page.getByRole('button', { name: 'More actions' }).click();
+  await d2.page.locator('.sheet .list-row', { hasText: 'Export' }).click();
+  const ringCsv = (await d2.page.inputValue('textarea[aria-label="Export preview"]')).split('\n').find((l) => l.startsWith('The One Ring')) ?? '';
+  await d2.page.locator('.sheet').last().getByRole('button', { name: 'Close' }).click();
+  ok(
+    'Scan → Add all saves a surge-only card as Surge Foil with its price; ManaBox export still says foil',
+    /LTR #791 Surge Foil/.test(ringRow) && /\$[1-9]/.test(ringRow) && finishChips.join() === 'Surge Foil' && /^The One Ring,LTR,[^,]+(?:,[^,]+)*,791,foil,/.test(ringCsv),
+    `${ringRow} | finishes: ${finishChips.join(', ')} | ${ringCsv.slice(0, 90)}`,
+  );
+
   // cleanup: delete data via the app
   await tab(d2.page, 'Profile');
   await d2.page.getByRole('button', { name: 'Delete all my data' }).click();

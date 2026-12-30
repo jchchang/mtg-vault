@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ICamera, IEye, IImage, IPlus, IScan, IX } from '../components/icons';
+import { FinishBadge } from '../components/FinishBadge';
 import { OwnedBadge, useOwned } from '../components/Owned';
 import { Empty, errorToast, Header, Sheet, Spinner, Toggle, toast } from '../components/ui';
 import type { NameIndex } from '../lib/fuzzy';
@@ -22,7 +23,7 @@ import {
   stdDev,
   viewToSource,
 } from '../lib/scan';
-import { addScanned, clearScanned, removeScanned, resolvePrinting, type ScanHow, type ScannedCard, scannedTotals, useScanned } from '../lib/scanned';
+import { addScanned, clearScanned, removeScanned, resolvePrinting, type ScanHow, type ScannedCard, scannedFinish, scannedTotals, useScanned } from '../lib/scanned';
 import { getCard, getCollection, imageFromId } from '../lib/scryfall';
 import { buildEntry, useStore, writeEntries } from '../lib/store';
 import type { ScryfallCard } from '../lib/types';
@@ -341,7 +342,7 @@ export default function ScanScreen() {
   };
 
   const totals = scannedTotals(items);
-  const value = items.reduce((s, it) => s + (pricing.value(it.c, 'nonfoil') ?? 0) * it.qty, 0);
+  const value = items.reduce((s, it) => s + (pricing.value(it.c, scannedFinish(it)) ?? 0) * it.qty, 0);
   const hitInfo = hit ? owned.byOracle.get(hit.oid) : undefined;
   // (while the camera is being turned back on, show the camera view, not the Start screen)
   const live = cam === 'on' || cam === 'starting' || (camOn && cam === 'off');
@@ -477,7 +478,7 @@ export default function ScanScreen() {
                     {it.qty > 1 ? <span className="muted"> ×{it.qty}</span> : null}
                   </span>
                   <span className="small muted ellipsis">
-                    {it.set.toUpperCase()} #{it.cn}
+                    {it.set.toUpperCase()} #{it.cn} <FinishBadge finish={scannedFinish(it)} c={it.c} />
                     {howText[it.how]}
                   </span>
                   {signedIn ? (
@@ -486,7 +487,7 @@ export default function ScanScreen() {
                 </span>
               </button>
               <div className="scan-side">
-                <span className="price">{pricing.fmtOf(pricing.value(it.c, 'nonfoil'))}</span>
+                <span className="price">{pricing.fmtOf(pricing.value(it.c, scannedFinish(it)))}</span>
                 <span className="row-icons">
                   <button className="mini-btn" aria-label={`View ${it.name}`} onClick={() => navigate(`card/${it.sid}`)}>
                     <IEye />
@@ -574,8 +575,8 @@ function AddAllSheet({ open, items, onClose }: { open: boolean; items: ScannedCa
       ) : (
         <div className="stack">
           <p className="small muted">
-            {totals.cards} {totals.cards === 1 ? 'card' : 'cards'} ({totals.rows} different), Normal, your default condition and
-            language. To change one card first, use its + instead.
+            {totals.cards} {totals.cards === 1 ? 'card' : 'cards'} ({totals.rows} different) in Normal, or the only finish a card
+            comes in (such as Surge Foil), your default condition and language. To change one card first, use its + instead.
           </p>
           <div className="field">
             <span>Add to</span>

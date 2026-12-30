@@ -1,15 +1,17 @@
-/** Loads the daily static datasets (TCGplayer prices, store prices, bracket data) published with the site. */
+/** Loads the daily static datasets (TCGplayer prices, store prices, special finishes, bracket data) published with the site. */
 import type { BracketData } from './bracket';
 import { idbGet, idbSet } from './idb';
 import { PriceDB, type PriceFile } from './prices';
 import type { FxRates } from './pricing';
 import { StoreDB, type StoreFile } from './stores';
+import { TreatmentDB, type TreatmentFile } from './treatments';
 
 export interface DataMeta {
   built: string;
   prices: { updated: string; asOf: string | null; count: { normal: number; foil: number } };
   bracket: { updated: string; counts: Record<string, number> };
   stores?: { updated: string; fresh: boolean; ck: { asOf: string | null; count: number }; cm: { asOf: string | null; count: number } };
+  treatments?: { updated: string; count: number };
   fx?: { source: string; sourceUrl?: string; date: string; rates: FxRates; fresh?: boolean };
 }
 
@@ -51,6 +53,11 @@ export async function loadPriceDB(meta: DataMeta | null): Promise<PriceDB | null
 
 export async function loadBracketData(meta: DataMeta | null): Promise<BracketData | null> {
   return loadVersioned<BracketData>('bracket', meta?.bracket.updated);
+}
+
+export async function loadTreatmentDB(meta: DataMeta | null): Promise<TreatmentDB | null> {
+  const file = await loadVersioned<TreatmentFile>('treatments', meta?.treatments?.updated);
+  return file ? new TreatmentDB(file) : null;
 }
 
 export async function loadStoreDB(meta: DataMeta | null): Promise<StoreDB | null> {

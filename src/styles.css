@@ -185,8 +185,11 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .prices-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px; background: none; border: 0; border-radius: inherit; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .prices-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 15px; font-weight: 700; }
 .prices-title .tiny { font-weight: 400; }
+.prices-set { display: flex; }
+.prices-set > :last-child { flex: none; }
 .prices-main { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
 .prices-val { font-size: 15px; font-weight: 700; color: var(--market); }
+.prices-finish { font-weight: 700; color: #e7b84a; } /* as the foil column of the price tables */
 .prices-head .chev { flex: none; width: 18px; height: 18px; color: var(--text-2); transition: transform 0.2s; }
 .prices-panel.open .chev { transform: rotate(90deg); }
 .prices-body { padding: 0 14px 14px; }
@@ -268,7 +271,7 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .print .thumb-wrap { position: relative; flex: none; background: none; border: 0; padding: 0; }
 .print .thumb-wrap .cn { position: absolute; left: 3px; bottom: 3px; background: rgba(0, 0, 0, 0.72); font-size: 10px; padding: 0 4px; border-radius: 4px; color: #fff; }
 .price-grid { display: grid; grid-template-columns: 58px repeat(var(--cols, 2), 1fr); row-gap: 2px; column-gap: 6px; flex: 1; font-variant-numeric: tabular-nums; font-size: 13.5px; align-items: center; }
-.price-grid .h { text-align: right; font-weight: 700; font-size: 12.5px; }
+.price-grid .h { text-align: right; font-weight: 700; font-size: 12.5px; line-height: 1.2; align-self: end; } /* long finish names wrap */
 .price-grid .h.foil { color: #e7b84a; }
 .price-grid .h.etched { color: #d8c27a; }
 .price-grid .l { font-weight: 800; font-size: 11.5px; letter-spacing: 0.4px; }

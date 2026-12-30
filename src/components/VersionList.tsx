@@ -3,17 +3,17 @@ import { usePricing } from '../lib/hooks';
 import { PRICE_SOURCES, type Pricing } from '../lib/pricing';
 import { priceFor } from '../lib/prices';
 import { cardImage, finishesOf, getSets, type SetInfo, snapFromCard } from '../lib/scryfall';
-import { FINISH_LABEL, type ScryfallCard } from '../lib/types';
+import { finishLabel } from '../lib/treatments';
+import type { ScryfallCard } from '../lib/types';
 import { IExternal, IPlus } from './icons';
 import { useOwned } from './Owned';
 import { StorePricesSheet } from './StorePrices';
 import { Empty, Loading } from './ui';
 
-export { FINISH_LABEL };
-
 /**
- * TCGplayer LOW / MID / MARKET for every finish the printing exists in (in the user's currency), plus a row for
- * Card Kingdom / Cardmarket when the user picked one of them as a reference price.
+ * TCGplayer LOW / MID / MARKET for every finish the printing exists in, each under its own name (Normal, Foil, Surge
+ * Foil, Etched…), in the user's currency; plus a row for Card Kingdom / Cardmarket when the user picked one of them as
+ * a reference price.
  */
 export function PriceGrid({ card, pricing }: { card: ScryfallCard; pricing: Pricing }) {
   const finishes = finishesOf(card);
@@ -41,7 +41,7 @@ export function PriceGrid({ card, pricing }: { card: ScryfallCard; pricing: Pric
       <span />
       {finishes.map((f) => (
         <span key={f} className={`h ${f}`}>
-          {FINISH_LABEL[f]}
+          {finishLabel(card, f)}
         </span>
       ))}
       {rows.map((row) => (

@@ -5,8 +5,8 @@
 import { useSyncExternalStore } from 'react';
 import { normalizeForSearch } from './fuzzy';
 import { type InfoRead, pickPrinting, similarity } from './scan';
-import { getCollection, getNamed, getPrints, snapFromCard } from './scryfall';
-import type { CardSnap, ScryfallCard } from './types';
+import { defaultFinish, getCollection, getNamed, getPrints, snapFromCard } from './scryfall';
+import type { CardSnap, Finish, ScryfallCard } from './types';
 
 /** how the printing was found: set code and collector number read from the card, one of them, or just the name */
 export type ScanHow = 'printing' | 'partial' | 'name';
@@ -22,10 +22,12 @@ export interface ScannedCard {
   cn: string;
   qty: number;
   how: ScanHow;
+  /** what it is priced and added as (missing on rows scanned before December 30, 2026: use scannedFinish) */
+  finish?: Finish;
   /** last scanned (ms) */
   at: number;
-  /** prices (TCGplayer ids, Scryfall prices) for the price column */
-  c: Pick<CardSnap, 'tcg' | 'tcgE' | 'usd' | 'usdF' | 'usdE' | 'eur' | 'eurF' | 'rarity'>;
+  /** prices (TCGplayer ids, Scryfall prices) for the price column, and the special finish */
+  c: Pick<CardSnap, 'tcg' | 'tcgE' | 'usd' | 'usdF' | 'usdE' | 'eur' | 'eurF' | 'rarity' | 'ft'>;
 }
 
 export const SCANNED_KEY = 'mtgvault:scanned';
@@ -43,9 +45,17 @@ export function scannedFromCard(card: ScryfallCard, how: ScanHow, now: number): 
     cn: card.collector_number,
     qty: 1,
     how,
+    finish: defaultFinish(card),
     at: now,
-    c: { tcg: s.tcg, tcgE: s.tcgE, usd: s.usd, usdF: s.usdF, usdE: s.usdE, eur: s.eur, eurF: s.eurF, rarity: s.rarity },
+    c: { tcg: s.tcg, tcgE: s.tcgE, usd: s.usd, usdF: s.usdF, usdE: s.usdE, eur: s.eur, eurF: s.eurF, rarity: s.rarity, ft: s.ft },
   };
+}
+
+/** The finish of a scanned row. Rows from before it was stored: the one that has a price, as no price means "not made". */
+export function scannedFinish(r: ScannedCard): Finish {
+  if (r.finish) return r.finish;
+  if (r.c.usd != null || r.c.eur != null) return 'nonfoil';
+  return r.c.usdF != null || r.c.eurF != null ? 'foil' : r.c.usdE != null ? 'etched' : 'nonfoil';
 }
 
 /** Adds a scan to the top of the list; the same printing again becomes one more copy of the existing row. */

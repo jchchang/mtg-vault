@@ -4,7 +4,8 @@ import { PRICE_SOURCES, type PriceSource } from '../lib/pricing';
 import { finishesOf, snapFromCard } from '../lib/scryfall';
 import { ensureStoreDb, useStore } from '../lib/store';
 import { cardKingdomUrl, cardmarketUrl, dragonShieldUrl, goldfishUrl, scryfallUrl, STORE_NAMES, type StoreId, tcgplayerUrl } from '../lib/stores';
-import { type Finish, FINISH_LABEL, type ScryfallCard } from '../lib/types';
+import { finishLabel, PLAIN } from '../lib/treatments';
+import type { Finish, ScryfallCard } from '../lib/types';
 import { IExternal } from './icons';
 import { Sheet } from './ui';
 
@@ -51,9 +52,14 @@ export function StorePrices({ card, finish: initial }: { card: ScryfallCard; fin
         <div className="chips" style={{ marginBottom: 8 }}>
           {finishes.map((f) => (
             <button key={f} className={`chip ${finish === f ? 'active' : ''}`} onClick={() => setFinish(f)}>
-              {FINISH_LABEL[f]}
+              {finishLabel(card, f)}
             </button>
           ))}
+        </div>
+      ) : finishLabel(card, finish) !== PLAIN.nonfoil ? (
+        // nothing to choose, but say which finish these prices are for
+        <div className="chips" style={{ marginBottom: 8 }}>
+          <span className="chip static">{finishLabel(card, finish)}</span>
         </div>
       ) : null}
       {rows.map((r) => (

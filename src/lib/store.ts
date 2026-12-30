@@ -21,12 +21,13 @@ import {
 } from 'firebase/firestore';
 import { useSyncExternalStore } from 'react';
 import type { BracketData } from './bracket';
-import { type DataMeta, loadBracketData, loadMeta, loadPriceDB, loadStoreDB } from './data';
+import { type DataMeta, loadBracketData, loadMeta, loadPriceDB, loadStoreDB, loadTreatmentDB } from './data';
 import { auth, db } from './firebase';
 import type { PriceDB } from './prices';
 import { CURRENCIES, type Currency, PRICE_SOURCE_ORDER, type PriceSource } from './pricing';
 import type { StoreDB } from './stores';
-import { snapFromCard } from './scryfall';
+import { defaultFinish, snapFromCard } from './scryfall';
+import type { TreatmentDB } from './treatments';
 import type { Board, CardList, Condition, Entry, Finish, ListType, ScryfallCard } from './types';
 
 export interface Settings {
@@ -59,6 +60,8 @@ export interface AppState {
   priceDb: PriceDB | null;
   /** Card Kingdom + Cardmarket prices; loaded only when a setting or screen needs them */
   storeDb: StoreDB | null;
+  /** special finishes, for cards saved before they carried theirs */
+  treatments: TreatmentDB | null;
   bracketData: BracketData | null;
   meta: DataMeta | null;
   dataLoading: boolean;
@@ -113,6 +116,7 @@ let state: AppState = {
   fromCache: false,
   priceDb: null,
   storeDb: null,
+  treatments: null,
   bracketData: null,
   meta: null,
   dataLoading: true,
@@ -149,8 +153,8 @@ export function startDataLoad() {
   void (async () => {
     const meta = await loadMeta();
     set({ meta });
-    const [priceDb, bracketData] = await Promise.all([loadPriceDB(meta), loadBracketData(meta)]);
-    set({ priceDb, bracketData, dataLoading: false });
+    const [priceDb, bracketData, treatments] = await Promise.all([loadPriceDB(meta), loadBracketData(meta), loadTreatmentDB(meta).catch(() => null)]);
+    set({ priceDb, bracketData, treatments, dataLoading: false });
   })();
 }
 
@@ -340,6 +344,7 @@ function stripId(e: Entry): Omit<Entry, 'id'> {
 
 export interface AddOptions {
   qty?: number;
+  /** when not given: see defaultFinish */
   finish?: Finish;
   board?: Board;
   cond?: Condition;
@@ -365,7 +370,7 @@ export function buildEntry(listId: string, card: ScryfallCard, o: AddOptions = {
     setName: card.set_name,
     cn: card.collector_number,
     lang: o.lang ?? state.settings.defaultLang ?? 'en',
-    finish: o.finish ?? 'nonfoil',
+    finish: o.finish ?? defaultFinish(card),
     qty: o.qty ?? 1,
     board: o.board ?? 'main',
     cond: o.cond ?? state.settings.defaultCondition ?? 'near_mint',

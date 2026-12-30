@@ -6,6 +6,8 @@
  *   prices.json   TCGplayer Low / Mid / Market prices for every MTG product (via tcgcsv.com)
  *   stores.json   Card Kingdom retail prices + product URLs (api.cardkingdom.com public price list) and
  *                 Cardmarket trend prices (Scryfall bulk data), keyed by TCGplayer product id
+ *   treatments.json  Special finishes (surge foil, textured foil, …) by TCGplayer product id (Scryfall bulk data),
+ *                 for cards saved before the app stored them
  *   bracket.json  Commander bracket inputs: Game Changers, mass land denial, extra turns,
  *                 tutors (Scryfall Tagger) and two-card combos (Commander Spellbook)
  *   meta.json     Timestamps + counts + Bank of Taiwan exchange rates, polled by the app to know when to refresh
@@ -20,6 +22,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { Readable } from 'node:stream';
 import { createGunzip } from 'node:zlib';
+import { buildTreatments } from './lib/catalog.mjs';
 import { buildStoreTable, encodeStoreTable, parseBotRates } from './lib/stores.mjs';
 
 const args = Object.fromEntries(
@@ -211,9 +214,8 @@ async function buildBracket() {
   };
 }
 
-/** Scryfall default_cards bulk file (JSON Lines, gzip), streamed so the ~500 MB of JSON never sits in memory. */
-async function* scryfallBulkCards() {
-  const { json: info } = await fetchJson('https://api.scryfall.com/bulk-data/default-cards');
+/** A Scryfall bulk file (JSON Lines, gzip), streamed so the hundreds of MB of JSON never sit in memory. */
+async function* scryfallBulkCards(info) {
   const url = info.jsonl_download_uri || info.download_uri;
   const res = await fetch(url, { headers: { 'User-Agent': UA } });
   if (!res.ok || !res.body) throw new Error(`HTTP ${res.status} for ${url}`);
@@ -228,14 +230,39 @@ async function* scryfallBulkCards() {
   }
 }
 
+/** Every printing, with only the fields the tables need: downloaded once, used for stores.json and treatments.json. */
+let printings = null;
+function loadPrintings() {
+  printings ??= (async () => {
+    const { json: info } = await fetchJson('https://api.scryfall.com/bulk-data/default-cards');
+    const cards = [];
+    for await (const c of scryfallBulkCards(info)) {
+      cards.push({
+        id: c.id,
+        name: c.name,
+        tcgplayer_id: c.tcgplayer_id,
+        tcgplayer_etched_id: c.tcgplayer_etched_id,
+        finishes: c.finishes,
+        promo_types: c.promo_types,
+        prices: { eur: c.prices?.eur, eur_foil: c.prices?.eur_foil },
+      });
+    }
+    if (cards.length < 50000) throw new Error(`Suspiciously few Scryfall cards: ${cards.length}`);
+    return { cards, updated: info.updated_at ?? null };
+  })();
+  return printings;
+}
+
+async function buildTreatmentFile() {
+  const file = buildTreatments((await loadPrintings()).cards);
+  const count = file.r.length / 2;
+  if (count < 3000) throw new Error(`Suspiciously few special finishes: ${count}`);
+  console.log(`  treatments: ${count} products; ${file.tags.join(' ')}`);
+  return file;
+}
+
 async function buildStores() {
-  const cards = [];
-  let bulkUpdated = null;
-  for await (const c of scryfallBulkCards()) {
-    cards.push({ id: c.id, name: c.name, tcgplayer_id: c.tcgplayer_id, prices: { eur: c.prices?.eur, eur_foil: c.prices?.eur_foil } });
-  }
-  if (cards.length < 50000) throw new Error(`Suspiciously few Scryfall cards: ${cards.length}`);
-  bulkUpdated = (await fetchJson('https://api.scryfall.com/bulk-data/default-cards')).json.updated_at ?? null;
+  const { cards, updated: bulkUpdated } = await loadPrintings();
   const { json: ck } = await fetchJson('https://api.cardkingdom.com/api/v2/pricelist', { timeoutMs: 180000 });
   const ckRows = ck.data || [];
   if (ckRows.length < 50000) throw new Error(`Suspiciously few Card Kingdom rows: ${ckRows.length}`);
@@ -276,7 +303,11 @@ async function buildFx() {
   };
 }
 
-async function withFallback(name, builder) {
+/**
+ * Builds one file, or takes the copy that is live now when a source is down. `empty` is for a file the app can do
+ * without: used when it isn't live yet either (the first deploy of a new file), instead of failing the whole build.
+ */
+async function withFallback(name, builder, { empty } = {}) {
   try {
     const t0 = Date.now();
     const data = await builder();
@@ -287,8 +318,13 @@ async function withFallback(name, builder) {
     if (!FALLBACK) throw e;
     const url = `${FALLBACK.replace(/\/$/, '')}/${name}`;
     console.log(`  → using previously deployed ${url}`);
-    const { json } = await fetchJson(url);
-    return { data: json, fresh: false };
+    try {
+      return { data: (await fetchJson(url)).json, fresh: false };
+    } catch (e2) {
+      if (!empty) throw e2;
+      console.error(`  ✗ no deployed copy (${e2.message}): shipping an empty ${name}`);
+      return { data: empty, fresh: false };
+    }
   }
 }
 
@@ -305,15 +341,17 @@ async function main() {
       return { ...json.fx, fresh: false };
     }
   };
-  const [prices, bracket, stores, fx] = await Promise.all([
+  const [prices, bracket, stores, treatments, fx] = await Promise.all([
     withFallback('prices.json', buildPrices),
     withFallback('bracket.json', buildBracket),
     withFallback('stores.json', buildStores),
+    withFallback('treatments.json', buildTreatmentFile, { empty: { v: 1, updated: new Date().toISOString(), tags: [], r: [] } }),
     fxBuilder(),
   ]);
   await writeFile(path.join(OUT, 'prices.json'), JSON.stringify(prices.data));
   await writeFile(path.join(OUT, 'bracket.json'), JSON.stringify(bracket.data));
   await writeFile(path.join(OUT, 'stores.json'), JSON.stringify(stores.data));
+  await writeFile(path.join(OUT, 'treatments.json'), JSON.stringify(treatments.data));
   const meta = {
     v: 1,
     built: new Date().toISOString(),
@@ -325,6 +363,7 @@ async function main() {
       cm: { asOf: stores.data.cm.asOf, count: stores.data.cm.count },
     },
     fx,
+    treatments: { updated: treatments.data.updated, fresh: treatments.fresh, count: treatments.data.r.length / 2 },
     bracket: {
       updated: bracket.data.updated,
       fresh: bracket.fresh,
