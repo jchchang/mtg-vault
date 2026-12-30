@@ -3,10 +3,11 @@ The trained networks as one file for the app, with 8-bit weights (format: src/li
 
     python export.py <workDir> src/assets/scan-nets.bin
 
-After that: npm test, measure.mjs, and the next data build reads all card pictures anew if the fingerprint or the symbol
-network changed.
+Networks that aren't in <workDir>/nets stay as they are in the file, so one can be trained alone. After that: npm test,
+measure.mjs, and the next data build reads all card pictures anew if the fingerprint or the symbol network changed.
 """
 import json
+import os
 import sys
 
 import numpy as np
@@ -20,6 +21,18 @@ from symbol import stamp_net, symbol_net
 
 work, out = sys.argv[1:3]
 layers, data = {}, bytearray()
+old, old_data = {}, b''
+if os.path.exists(out):
+    with open(out, 'rb') as f:
+        size = int.from_bytes(f.read(8)[4:], 'little')
+        old, old_data = json.loads(f.read(size)), f.read()
+
+
+def place(numbers):
+    """Appends the numbers of one layer; returns where they are."""
+    data.extend(b'\0' * (-len(data) % 4))
+    data.extend(numbers)
+    return len(data) - len(numbers)
 
 
 def merged(conv, norm):
@@ -64,12 +77,24 @@ def add(name, *modules):
         flat = w.reshape(w.shape[0], -1).numpy()
         scale = np.maximum(np.abs(flat).max(1), 1e-8) / 127
         q = np.round(flat / scale[:, None]).astype(np.int8)
-        data.extend(b'\0' * (-len(data) % 4))
-        layers[name].append(dict(t='conv', i=conv.in_channels, o=conv.out_channels, k=list(conv.kernel_size), s=list(conv.stride), p=list(conv.padding), dw=int(conv.groups > 1), relu=int(relu), n=q.size, at=len(data)))
-        data.extend(scale.astype('<f4').tobytes() + b.numpy().astype('<f4').tobytes() + q.tobytes())
+        at = place(scale.astype('<f4').tobytes() + b.numpy().astype('<f4').tobytes() + q.tobytes())
+        layers[name].append(dict(t='conv', i=conv.in_channels, o=conv.out_channels, k=list(conv.kernel_size), s=list(conv.stride), p=list(conv.padding), dw=int(conv.groups > 1), relu=int(relu), n=q.size, at=at))
 
 
-def trained(net, name):
+def trained(file, prefix):
+    """Whether this one was trained; if not, its layers are taken over from the file."""
+    if os.path.exists(f'{work}/nets/{file}'):
+        return True
+    names = [k for k in old if k.startswith(prefix)]
+    if not names:
+        raise SystemExit(f'{file} is neither in {work}/nets nor in {out}')
+    print(f'{file}: not in {work}/nets, kept as it is')
+    for name in names:
+        layers[name] = [dict(l, at=place(old_data[l['at']:l['at'] + 8 * l['o'] + l['n']])) if l['t'] == 'conv' else l for l in old[name]]
+    return False
+
+
+def loaded(net, name):
     net.load_state_dict(torch.load(f'{work}/nets/{name}.pt'))
     return net.eval()
 
@@ -83,24 +108,28 @@ def matrix(w, b):
 
 
 for name in ('find', 'fine'):
-    n = trained(CornerNet(), name)
-    add(f'{name}.low', n.stem, n.low)
-    add(f'{name}.deep', n.deep)
-    add(f'{name}.up', n.up)
-    add(f'{name}.out', n.mix, n.head)
-    add(f'{name}.has', matrix(n.has.weight.detach().numpy(), n.has.bias.detach().numpy()))
-n = trained(LineNet(), 'line')
-add('line.body', n.body)
-add('line.top', n.lines[0])
-add('line.bottom', n.lines[1])
+    if trained(f'{name}.pt', f'{name}.'):
+        n = loaded(CornerNet(), name)
+        add(f'{name}.low', n.stem, n.low)
+        add(f'{name}.deep', n.deep)
+        add(f'{name}.up', n.up)
+        add(f'{name}.out', n.mix, n.head)
+        add(f'{name}.has', matrix(n.has.weight.detach().numpy(), n.has.bias.detach().numpy()))
+if trained('line.pt', 'line.'):
+    n = loaded(LineNet(), 'line')
+    add('line.body', n.body)
+    add('line.top', n.lines[0])
+    add('line.bottom', n.lines[1])
 for name, net, file in (('sym', symbol_net(), 'symbol'), ('stamp', stamp_net(), 'stamp')):
-    n = trained(net, file)
-    add(name, n.body, n.whole, n.out)
-# the fingerprint: its numbers in steps of the table's 4-bit values, and how much each counts in a comparison
-z = np.load(f'{work}/nets/print.npz')
-step = 7 / 2.2 / z['sd']
-add('print', matrix((z['V'] * step).T, -(z['mu'] @ z['V']) * step))
-add('print.weight', matrix(np.ones((len(step), 1)), (z['sd'] / z['sd'][0]) ** 2))
+    if trained(f'{file}.pt', name):
+        n = loaded(net, file)
+        add(name, n.body, n.whole, n.out)
+if trained('print.npz', 'print'):
+    # the fingerprint: its numbers in steps of the table's 4-bit values, and how much each counts in a comparison
+    z = np.load(f'{work}/nets/print.npz')
+    step = 7 / 2.2 / z['sd']
+    add('print', matrix((z['V'] * step).T, -(z['mu'] @ z['V']) * step))
+    add('print.weight', matrix(np.ones((len(step), 1)), (z['sd'] / z['sd'][0]) ** 2))
 
 head = json.dumps(layers, separators=(',', ':')).encode()
 head += b' ' * (-len(head) % 4)

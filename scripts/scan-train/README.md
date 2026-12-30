@@ -42,6 +42,7 @@ python scripts/scan-train/frames.py $W              # three made-up camera pictu
 node scripts/scan-train/measure.mjs $W              # how many cards and versions are right, and what each clue is worth
 ```
 
+One of them can be trained alone (only `fine` needs `find.pt`): `export.py` keeps the others as they are in the file.
 To try the scripts out in a few minutes: `download.mjs $W --few`, and `1` (minute) after each training command.
 
 If `measure.mjs` shows that other weights are clearly better on the half of the cards they weren't fitted on, put them
