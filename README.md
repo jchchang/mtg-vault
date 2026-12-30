@@ -21,30 +21,41 @@ can sign in from any device.
    version picker: "You own 3 · in 1 binder · 1 deck · this printing: 1" and "*My deck* already has 1".
    Printings you own say **Own N** in the version list.
    **Add it:** tap **+** (top right, or next to a specific printing) → pick a binder or deck → quantity → **Add**.
-5. **Decks:** **Decks → +** to create one (format *Commander*), or **↑** (import) to paste a decklist.
+5. **Scan cards:** tap **Scan** (middle of the tab bar) → **Start camera** and hold one card inside the frame, name at the
+   top, in good light. Each card it reads goes to the **Scanned** list with its price and whether you already have it
+   (the camera view also says "You own 2 · in 1 binder · 1 deck"). On cards printed since mid-2014 it also reads the set
+   code and collector number at the bottom left, so you get that exact printing; otherwise check the printing with 👁.
+   A card held in view is added once; take it away and show it again for a second copy. **Auto** off = read only when you
+   tap the round button. **Photo** reads a picture instead (no camera needed). Then **+** adds one card (with its count),
+   or **Add all…** puts the whole list in a binder, deck or list. The camera is off whenever you leave the tab; the
+   Scanned list stays on this device until you clear it. The first start downloads the reader (about 7 MB, once).
+   *Tips:* even light, no glare (tilt foils), the card flat and filling the outline. English cards only; cards printed
+   before mid-2014 have no set line, so check their printing. In tests it named 94% of camera-like photos correctly and
+   never added a wrong card when unsure (it reads nothing instead); see *Scanning accuracy* below.
+6. **Decks:** **Decks → +** to create one (format *Commander*), or **↑** (import) to paste a decklist.
    Inside any binder, list or deck, type in *Add card by name*: tap a name (or press Return) to **choose the version**
    (every printing with its prices, like the Search tab), or its **+** to add the default printing in one tap.
    In a Commander deck, the first legendary creature you add becomes the commander.
    The deck header shows the live **Commander bracket**; adding a Game Changer, fast mana, mass land denial, an extra-turn
    card or a two-card combo says how it changes the bracket (and warns before you add it). **Check** explains the
    bracket and legality; **Hand** draws a sample hand.
-6. **Collection value:** **Collection** shows the total value in your main and second price, per binder, and
+7. **Collection value:** **Collection** shows the total value in your main and second price, per binder, and
    **Prices as of …** (amber when the prices are more than 2 days old).
    In a binder or list, each card row has **👁** (open the card page, like Search) and **✏️** (edit); tapping the row
    also edits. Edit changes the quantity, **printing** (with prices), finish, condition or language.
    Deck rows keep the mana cost; tap a deck card to edit it.
-7. **ManaBox:** export with **⋯ → Export** (deck text or ManaBox CSV → Copy / Download / Share).
+8. **ManaBox:** export with **⋯ → Export** (deck text or ManaBox CSV → Copy / Download / Share).
    Import ManaBox exports with **↑** on **Collection** (CSV) or **Decks** (deck text) — paste or pick the file.
-8. **Game night:** **Decks → ♥** opens a 2–4 player life counter (commander damage, poison, d20).
-9. **Prices (like ManaBox):** **Profile → Prices** sets the *main price* (totals, card rows, sorting) and a smaller
-   *second price* — TCGplayer Market / Low / Mid, Card Kingdom or Cardmarket Trend — and the currency (**US$, NT$, €**).
-   Signed in, the settings follow your account to every device ("✓ Saved to your account").
-10. **Tabs remember where you were:** switch from a deck's *Stats* to **Profile** and back, and you are on the same deck,
+9. **Game night:** **Decks → ♥** opens a 2–4 player life counter (commander damage, poison, d20).
+10. **Prices (like ManaBox):** **Profile → Prices** sets the *main price* (totals, card rows, sorting) and a smaller
+    *second price* — TCGplayer Market / Low / Mid, Card Kingdom or Cardmarket Trend — and the currency (**US$, NT$, €**).
+    Signed in, the settings follow your account to every device ("✓ Saved to your account").
+11. **Tabs remember where you were:** switch from a deck's *Stats* to **Profile** and back, and you are on the same deck,
     section and scroll position, with the same search text, filters, sort and open sheet. Changes made elsewhere (for
     example a new main price) show up in place without moving the layout. This also survives the app updating itself.
     Tap the tab you are on to go back to its first screen. If a deck or list is deleted (also on another device), its tab
     goes back to the list with a short note.
-11. **Updates:** the app updates itself when it is opened or brought back to the foreground. The version is in
+12. **Updates:** the app updates itself when it is opened or brought back to the foreground. The version is in
     **Profile → About**.
 
 ## Features
@@ -55,6 +66,7 @@ can sign in from any device.
 | Card page | Image (flip for double-faced cards), rules text, all printings grouped by set with TCGplayer Low/Mid/Market per finish, legality in 16 formats, rulings, Game Changer badge, where you already have it |
 | Already have it? | Before adding, from search or from *Add card by name*: **Own N** / **In …** badges on suggestions, results and recent cards; on the card page, the add sheet and the version picker: total owned (binders), which binders / decks / lists have it (tap to open), copies of this printing, and how many the target deck or list already has; **Own N** on owned printings. Matched by card (any printing) and by exact printing |
 | Prices | Main + second reference price: TCGplayer Market / Low / Mid, Card Kingdom (retail), Cardmarket (trend); shown in US$, NT$ or € (daily exchange rates). Used for totals, card rows, sorting and the version pickers. Refreshed three times a day; "Prices as of …" on Collection |
+| Scan | Camera scanner in its own tab (on-device text recognition, Tesseract.js): reads the card name and, on cards printed since mid-2014, the set code and collector number for the exact printing. Auto mode adds each new card once; the shutter button reads on demand; Photo reads a picture. The Scanned list shows price and "already have it", with View, Add (one card, with its count) and Add all to a binder, deck or list; it stays on the device. The camera is off whenever the tab is not showing |
 | Prices & links | Per printing and finish: TCGplayer, Card Kingdom and Cardmarket prices, each with an **Open** link to that exact printing; links to MTGGoldfish, Dragon Shield and Scryfall (MTGGoldfish's and Dragon Shield's terms don't allow copying their prices). Links only: no carts |
 | Collection | Binders (owned cards), lists (wishlists/trades, not counted), "All collection", total value in your main and second price, value split by binder, purchase price total, 30-day value history (TCGplayer Market). Binder/list rows: **👁 View** and **✏️ Edit** |
 | Tabs | Each tab keeps its own screens (e.g. Decks → deck → Stats), section, filters, sort, view mode, scroll position, search text and open sheets, also when the app updates itself (saved on the device). Live data (price settings, edits on other devices, new prices) updates in place. Tap the active tab to go back to its first screen |
@@ -67,6 +79,21 @@ can sign in from any device.
 | Import | ManaBox CSV (binder, list or whole collection with binders), ManaBox / Arena / MTGO / Moxfield / Archidekt deck text, most collection CSVs (Moxfield, Deckbox, …) |
 | Export | ManaBox CSV (exact ManaBox headers), ManaBox/Arena deck text, plain text, missing cards; copy, download or iOS share sheet |
 | Sync & offline | Firebase Authentication + Cloud Firestore with on-device cache: works offline, syncs when back online, updates live across devices. The installed app updates itself (checks when opened, when brought back to the foreground and hourly) |
+
+## Scanning accuracy
+
+Measured with `e2e/scan-bench.mjs` on 68 cards (two from each of 34 sets, 1995–2025, all frames) through the photo
+reader, which uses the same text recognition and matching as the camera:
+
+| Pictures | Card named correctly | Exact printing (cards since mid-2014) |
+|---|---|---|
+| Clean card images (Scryfall scans) | 68 of 68 (100%) | 58 of 58 (100%) |
+| Camera-like photos (62% size, turned up to 2.4°, soft, noisy, JPEG, on a table) | 64 of 68 (94%) | 55 of 58 (95%) |
+
+No wrong card in either set: the misses are 1995–2001 frames (different fonts), which the scanner leaves unread rather
+than guessing. A real phone camera gives a sharper picture than the camera-like set, but glare on foils, low light and
+a moving card make it worse; the camera adds a card only when it reads the same name twice in a row (or reads a long
+name exactly). These are test pictures, not a measurement on a real iPhone.
 
 ## ManaBox compatibility
 
@@ -88,6 +115,9 @@ can sign in from any device.
   The Bank of Taiwan rate board is tried first, but it blocks automated downloads.
 * MTGGoldfish and Dragon Shield: links only. Their terms of use don't allow copying or republishing their prices.
 * Two-card combos: [Commander Spellbook](https://commanderspellbook.com); mass land denial / extra turns / tutors: Scryfall Tagger.
+* Card scanning: [Tesseract.js](https://github.com/naptha/tesseract.js) 7 (Apache-2.0) with the English LSTM model, served from
+  this site (`/ocr/<version>/`, copied from npm at build time). Pictures are read on the device and never uploaded; only the
+  card name / set / number go to Scryfall to look the card up.
 
 These upstream APIs don't allow browser (CORS) access, so `.github/workflows/deploy.yml` fetches them three times a day,
 at 22:45, 06:45 and 14:45 UTC (06:45, 14:45 and 22:45 in Taipei), and publishes static JSON with the site.
@@ -112,6 +142,10 @@ React 19 + TypeScript + Vite (PWA)      GitHub Pages (static hosting)
 * `src/lib/store.ts` – auth + Firestore sync · `firestore.rules` – per-user security rules
 * `src/lib/nav.ts` – per-tab navigation rules · `src/lib/router.ts` – tab stacks, history, saved tab state and scroll
 * `src/lib/owned.ts` – "already have it" index (by card and by printing) · `src/components/Owned.tsx` – badges and panel
+* `src/lib/scan.ts` – name matching, set / collector-number parsing, camera read rules · `src/lib/ocr.ts` – Tesseract.js worker
+  and image preparation · `src/lib/scanned.ts` – the Scanned list · `src/screens/ScanScreen.tsx` – camera UI
+* `src/lib/scryfall.ts` – Scryfall client within its [rate limits](https://scryfall.com/docs/api/rate-limits) (search, named
+  and collection 2 per second; after a 429 nothing is sent for 30 s)
 
 ## Development
 
@@ -119,11 +153,13 @@ React 19 + TypeScript + Vite (PWA)      GitHub Pages (static hosting)
 npm ci
 npm run data        # fetch daily data into public/data (prices, bracket inputs)
 npm run dev         # http://localhost:5173/mtg-vault/
-npm test            # unit tests (rules, brackets, ManaBox formats, parsers, search, prices, tabs, ownership)
+npm test            # unit tests (rules, brackets, ManaBox formats, parsers, search, prices, tabs, ownership, scanning)
 npm run typecheck
 npm run build
 node e2e/full.mjs <url> <screenshot-dir>   # end-to-end check on an emulated iPhone (creates & deletes a test account)
 node e2e/update.mjs [work-dir]             # auto-update check: three builds, cold start + foreground update, offline
+node e2e/scan.mjs <url> <work-dir>         # Scan tab with Chromium's fake camera playing a card (needs ffmpeg, ImageMagick)
+node e2e/scan-bench.mjs <url> <work-dir>   # scan accuracy on 68 real cards from 34 sets, clean and camera-like
 ```
 
 MTG Vault is unofficial Fan Content permitted under the Wizards of the Coast Fan Content Policy. Not approved/endorsed by Wizards.

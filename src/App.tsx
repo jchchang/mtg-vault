@@ -1,5 +1,5 @@
 import { type ComponentType, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { IBox, ICards, ISearch, IUser } from './components/icons';
+import { IBox, ICards, IScan, ISearch, IUser } from './components/icons';
 import { Loading, toast, ToastHost } from './components/ui';
 import { loadNameIndex, useOnline } from './lib/hooks';
 import {
@@ -25,18 +25,20 @@ import LifeScreen from './screens/LifeScreen';
 import ListScreen from './screens/ListScreen';
 import LoginScreen from './screens/LoginScreen';
 import ProfileScreen from './screens/ProfileScreen';
+import ScanScreen from './screens/ScanScreen';
 import SearchScreen from './screens/SearchScreen';
 
 const TABS: { name: TabName; label: string; Icon: ComponentType }[] = [
   { name: 'collection', label: 'Collection', Icon: IBox },
   { name: 'decks', label: 'Decks', Icon: ICards },
+  { name: 'scan', label: 'Scan', Icon: IScan },
   { name: 'search', label: 'Search', Icon: ISearch },
   { name: 'profile', label: 'Profile', Icon: IUser },
 ];
 
 function Screen({ route }: { route: Route }) {
   const authReady = useStore((s) => s.authReady);
-  if (!authReady && !['search', 'card', 'life'].includes(route.name)) return <Loading />;
+  if (!authReady && !['search', 'card', 'life', 'scan'].includes(route.name)) return <Loading />;
   switch (route.name) {
     case 'card':
       return <CardScreen />;
@@ -48,6 +50,8 @@ function Screen({ route }: { route: Route }) {
       return <ListScreen />;
     case 'profile':
       return <ProfileScreen />;
+    case 'scan':
+      return <ScanScreen />;
     case 'login':
       return <LoginScreen />;
     case 'life':

@@ -4,7 +4,7 @@
  * Creates a throw-away account, exercises every core feature, verifies cloud persistence from a
  * second fresh browser ("another device"), then deletes the test data and the test account.
  */
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium, devices } from 'playwright';
 
 const base = process.argv[2] || 'http://localhost:4173/mtg-vault/';
@@ -34,7 +34,8 @@ async function newPage() {
   page.on('dialog', (d) => d.accept());
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  page.on('console', (m) => m.type() === 'error' && !/favicon|ERR_|Failed to load resource/.test(m.text()) && page.errors.push(m.text()));
+  // (the OCR engine's image library logs things like "Error in pixScanForForeground: invalid box": not app errors)
+  page.on('console', (m) => m.type() === 'error' && !/favicon|ERR_|Failed to load resource|^Error in (box|pix)\w*:|diacritics|Estimating resolution/.test(m.text()) && page.errors.push(m.text()));
   return { ctx, page };
 }
 const shot = (page, name) => page.screenshot({ path: `${out}/${String(++step).padStart(2, '0')}-${name}.png` });
@@ -463,6 +464,36 @@ try {
   ok('deck tile shows the estimated bracket', /Bracket 3$/.test(tile), tile);
   await shot(d2.page, 'device2-decks');
 
+  // ---------- Scan tab (photo): already-have-it on a scanned card, Add one, Add all ----------
+  const solImg = await (await fetch('https://api.scryfall.com/cards/c21/263', { headers: { 'User-Agent': 'mtg-vault-e2e/1.0', Accept: 'application/json' } })).json();
+  await writeFile(`${out}/scan-sol-ring.jpg`, Buffer.from(await (await fetch(solImg.image_uris.large, { headers: { 'User-Agent': 'mtg-vault-e2e/1.0' } })).arrayBuffer()));
+  const scanRow = () => d2.page.locator(onScreen('[data-testid="scanned-row"]')).first();
+  const scanPhoto = async () => {
+    await d2.page.waitForSelector(onScreen('[data-testid="scan-hit"]'), { state: 'detached', timeout: 10000 });
+    await d2.page.setInputFiles(onScreen('[data-testid="scan-photo"]'), `${out}/scan-sol-ring.jpg`);
+    await d2.page.waitForSelector(onScreen('[data-testid="scan-hit"]'), { timeout: 60000 });
+    return (await d2.page.locator(onScreen('[data-testid="scan-hit"]')).innerText()).replace(/\s+/g, ' ');
+  };
+  await tab(d2.page, 'Scan');
+  const hit1 = await scanPhoto();
+  const rowText = (await scanRow().innerText()).replace(/\s+/g, ' ');
+  ok('a scanned card shows whether you already have it, and where', /✓ Sol Ring · C21 #263/.test(hit1) && /You own 2 · in 1 binder · 1 deck/.test(hit1) && /Own 2/.test(rowText), `${hit1} | ${rowText}`);
+  await shot(d2.page, 'scan-owned');
+  await d2.page.getByRole('button', { name: 'Add Sol Ring' }).click();
+  await d2.page.waitForSelector('.sheet [data-testid="owned"]');
+  const addSheetOwned = (await d2.page.locator('.sheet [data-testid="owned"]').innerText()).replace(/\s+/g, ' ');
+  await d2.page.locator('.sheet button.chip', { hasText: 'My Binder' }).click();
+  await d2.page.locator('.sheet button.primary', { hasText: 'Add 1 to My Binder' }).click();
+  await d2.page.waitForFunction(() => /Own 3/.test(document.querySelector('.pane:not([hidden]) [data-testid="scanned-row"]')?.textContent || ''), null, { timeout: 15000 });
+  ok('Add from the Scanned list: the sheet shows what you have, then the row says Own 3', /You own 2/.test(addSheetOwned), addSheetOwned);
+  await d2.page.getByRole('button', { name: 'Add all…' }).click();
+  await d2.page.locator('.sheet button.chip', { hasText: 'My Binder' }).click();
+  await d2.page.locator('.sheet button.primary', { hasText: 'Add 1 to My Binder' }).click();
+  await d2.page.waitForSelector(onScreen('[data-testid="scanned-row"]'), { state: 'detached', timeout: 15000 });
+  await d2.page.waitForSelector('.toast.error', { state: 'detached', timeout: 10000 }).catch(() => undefined);
+  const hit2 = await scanPhoto();
+  ok('Add all puts the scanned cards in the binder and empties the Scanned list', /You own 4/.test(hit2), hit2);
+
   // cleanup: delete data via the app
   await tab(d2.page, 'Profile');
   await d2.page.getByRole('button', { name: 'Delete all my data' }).click();
@@ -507,6 +538,20 @@ try {
       });
       const j = await r.json();
       if (j.idToken) {
+        // a run that stopped early leaves its data behind: delete it (as the test user) before the account
+        const userPath = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/users/${j.localId}`;
+        const H = { Authorization: `Bearer ${j.idToken}` };
+        let removed = 0;
+        for (const col of ['lists', 'entries', 'meta']) {
+          for (let page = 0; page < 20; page++) {
+            const docs = (await (await fetch(`${userPath}/${col}?pageSize=300`, { headers: H })).json().catch(() => ({}))).documents ?? [];
+            if (!docs.length) break;
+            await Promise.all(docs.map((d) => fetch(`https://firestore.googleapis.com/v1/${d.name}`, { method: 'DELETE', headers: H })));
+            removed += docs.length;
+          }
+        }
+        await fetch(userPath, { method: 'DELETE', headers: H });
+        if (removed) console.log(`cleanup: ${removed} leftover test documents deleted`);
         await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:delete?key=${API_KEY}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

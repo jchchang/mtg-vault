@@ -252,10 +252,13 @@ export function AddToListSheet({
   card,
   onClose,
   defaultListId,
+  defaultQty,
   onAdded,
 }: {
   card: ScryfallCard | null;
   onClose: () => void;
+  /** quantity to start with (e.g. copies scanned) */
+  defaultQty?: number;
   /** list to preselect (e.g. the binder/deck the user is adding from) */
   defaultListId?: string;
   /** called after a successful add, before onClose (onClose alone also means "cancelled") */
@@ -287,7 +290,7 @@ export function AddToListSheet({
 
   useEffect(() => {
     if (!card) return;
-    setQty(1);
+    setQty(defaultQty && defaultQty > 0 ? defaultQty : 1);
     const fs = finishesOf(card);
     setFinish(fs.includes('nonfoil') ? 'nonfoil' : fs[0]);
     setCond(settings.defaultCondition);

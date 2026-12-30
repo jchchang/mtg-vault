@@ -24,8 +24,8 @@ export function parseRoute(raw: string): Route {
   return { name: parts[0] || 'search', params: parts.slice(1), query: new URLSearchParams(qs || ''), raw: clean };
 }
 
-export type TabName = 'collection' | 'decks' | 'search' | 'profile';
-export const TAB_NAMES: TabName[] = ['collection', 'decks', 'search', 'profile'];
+export type TabName = 'collection' | 'decks' | 'scan' | 'search' | 'profile';
+export const TAB_NAMES: TabName[] = ['collection', 'decks', 'scan', 'search', 'profile'];
 export const isTab = (name: string): name is TabName => (TAB_NAMES as string[]).includes(name);
 /** full-screen routes shown over the tabs (no tab bar) */
 export const OVERLAYS = new Set(['login', 'life']);

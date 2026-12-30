@@ -1,6 +1,7 @@
 /**
- * Scryfall API client (https://scryfall.com/docs/api). Requests are serialised with ~100 ms spacing
- * as Scryfall asks, retried on 429/5xx, and cached in memory + IndexedDB where useful.
+ * Scryfall API client (https://scryfall.com/docs/api). Requests are serialised and spaced to Scryfall's rate limits
+ * (100 ms; 500 ms for search / named / random / collection), a 429 pauses all requests for 30 s, server errors are
+ * retried, and results are cached in memory + IndexedDB where useful.
  */
 import { cached, idbGet, idbSet } from './idb';
 import type { CardSnap, ScryfallCard } from './types';
@@ -9,13 +10,45 @@ const API = 'https://api.scryfall.com';
 let chain: Promise<unknown> = Promise.resolve();
 let last = 0;
 
-export class NotFoundError extends Error {}
+/**
+ * Scryfall's hard limits (scryfall.com/docs/api/rate-limits): /cards/search, /cards/named, /cards/random and
+ * /cards/collection 2 per second, everything else 10 per second. A 429 blocks the app for 30 seconds, and Scryfall
+ * requires clients to back off then rather than retry. The four card-data endpoints share one 2-per-second lane here
+ * (scanning a pile of cards with them per endpoint still got 429s).
+ */
+const SLOW_LANE = /^\/cards\/(search|named|random|collection)(?:[/?]|$)/;
+const SLOW_MS = 500;
+const FAST_MS = 100;
+export const PAUSE_MS = 30_000;
+const laneLast = new Map<string, number>();
+let pausedUntil = 0;
 
-function schedule<T>(fn: () => Promise<T>): Promise<T> {
+export class NotFoundError extends Error {}
+/** Scryfall asked us to slow down (HTTP 429): nothing is sent for 30 seconds. */
+export class RateLimitError extends Error {}
+
+/** Which rate-limit lane a request URL belongs to ('search', 'named', …), or null for the 10-per-second methods. */
+export function laneOf(url: string): string | null {
+  const path = url.startsWith(API) ? url.slice(API.length) : url;
+  return path.match(SLOW_LANE)?.[1] ?? null;
+}
+
+function pause(now = Date.now()) {
+  pausedUntil = Math.max(pausedUntil, now + PAUSE_MS);
+}
+function pausedError(): RateLimitError {
+  const s = Math.max(1, Math.ceil((pausedUntil - Date.now()) / 1000));
+  return new RateLimitError(`Scryfall (the card database) asked us to slow down. Try again in ${s} s.`);
+}
+
+function schedule<T>(lane: string | null, fn: () => Promise<T>): Promise<T> {
   const run = chain.then(async () => {
-    const wait = last + 100 - Date.now();
+    if (Date.now() < pausedUntil) throw pausedError();
+    const now = Date.now();
+    const wait = Math.max(last + FAST_MS - now, lane ? (laneLast.get('slow') ?? 0) + SLOW_MS - now : 0);
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     last = Date.now();
+    if (lane) laneLast.set('slow', last);
     return fn();
   });
   chain = run.catch(() => undefined);
@@ -24,14 +57,30 @@ function schedule<T>(fn: () => Promise<T>): Promise<T> {
 
 export async function sf<T = any>(pathOrUrl: string, init?: RequestInit, attempt = 0): Promise<T> {
   const url = pathOrUrl.startsWith('http') ? pathOrUrl : `${API}${pathOrUrl}`;
-  const res = await schedule(() =>
-    fetch(url, { ...init, headers: { Accept: 'application/json', ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...(init?.headers || {}) } }),
-  );
+  let res: Response;
+  try {
+    res = await schedule(laneOf(url), () =>
+      fetch(url, { ...init, headers: { Accept: 'application/json', ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...(init?.headers || {}) } }),
+    );
+  } catch (e) {
+    if (e instanceof RateLimitError) throw e;
+    // Scryfall's 429 answer has no CORS headers, so the browser only reports a failed fetch. While online, treat it
+    // as a 429 (back off 30 s) instead of retrying into a longer block.
+    if (url.startsWith(API) && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      pause();
+      throw pausedError();
+    }
+    throw e;
+  }
   if (res.status === 404) {
     const body = await res.json().catch(() => ({}));
     throw new NotFoundError(body?.details || 'Not found');
   }
-  if ((res.status === 429 || res.status >= 500) && attempt < 3) {
+  if (res.status === 429) {
+    pause();
+    throw pausedError();
+  }
+  if (res.status >= 500 && attempt < 3) {
     await new Promise((r) => setTimeout(r, 600 * 2 ** attempt));
     return sf<T>(pathOrUrl, init, attempt + 1);
   }
@@ -81,12 +130,23 @@ export async function getCard(id: string): Promise<ScryfallCard> {
   }
 }
 
-export async function getNamed(name: string, opts: { fuzzy?: boolean; set?: string } = {}): Promise<ScryfallCard> {
+/** name lookups are rate-limited (2 per second): the same name is looked up once per session */
+const namedCache = new Map<string, Promise<ScryfallCard>>();
+
+export function getNamed(name: string, opts: { fuzzy?: boolean; set?: string } = {}): Promise<ScryfallCard> {
   const p = new URLSearchParams({ [opts.fuzzy ? 'fuzzy' : 'exact']: name });
   if (opts.set) p.set('set', opts.set);
-  const c = await sf<ScryfallCard>(`/cards/named?${p}`);
-  remember(c);
-  return c;
+  const key = p.toString();
+  let hit = namedCache.get(key);
+  if (!hit) {
+    hit = sf<ScryfallCard>(`/cards/named?${p}`).then((c) => {
+      remember(c);
+      return c;
+    });
+    namedCache.set(key, hit);
+    hit.catch(() => namedCache.delete(key));
+  }
+  return hit;
 }
 
 export type Identifier =
