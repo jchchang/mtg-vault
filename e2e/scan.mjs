@@ -2,6 +2,7 @@
  * Scan tab end-to-end check on an emulated iPhone 17 Pro, with Chromium's fake camera playing a real card:
  *   node e2e/scan.mjs <baseUrl> <workDir>
  * Needs ffmpeg and ImageMagick (to make the camera video). No account needed (signed-in checks are in full.mjs).
+ * Takes about 3 minutes: one check waits out the 60 s the camera stays on under a card page.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -67,7 +68,7 @@ try {
   ok('Scan tab sits in the middle of the tab bar', JSON.stringify(labels) === JSON.stringify(['Collection', 'Decks', 'Scan', 'Search', 'Profile']), labels.join(' · '));
   await browser.close();
 
-  // ---- 2. a camera video: Sol Ring (C21 #263) inside the outline for 4 s, then an empty table for 2 s (looped) ----
+  // ---- 2. a camera video: Sol Ring (C21 #263) inside the outline for 8 s, then an empty table for 3 s (looped) ----
   const sol = await cardImage('c21/263', `${out}/sol-ring.jpg`);
   const kraul = await cardImage('mkm/213', `${out}/kraul.jpg`);
   const src = { w: 720, h: 1280 };
@@ -75,7 +76,7 @@ try {
   const geom = `${Math.round(r.w)}x${Math.round(r.h)}+${Math.round(r.x)}+${Math.round(r.y)}`;
   execFileSync('convert', ['-size', `${src.w}x${src.h}`, 'xc:#3b332c', '(', `${out}/sol-ring.jpg`, '-resize', `${Math.round(r.w)}x${Math.round(r.h)}!`, ')', '-geometry', geom, '-composite', '-attenuate', '0.25', '+noise', 'Gaussian', `${out}/frame-card.png`]);
   execFileSync('convert', ['-size', `${src.w}x${src.h}`, 'xc:#3b332c', '-attenuate', '0.25', '+noise', 'Gaussian', `${out}/frame-empty.png`]);
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-loop', '1', '-t', '4', '-i', `${out}/frame-card.png`, '-loop', '1', '-t', '2', '-i', `${out}/frame-empty.png`, '-filter_complex', '[0:v][1:v]concat=n=2:v=1,fps=5,format=yuv420p', `${out}/camera.y4m`]);
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-loop', '1', '-t', '8', '-i', `${out}/frame-card.png`, '-loop', '1', '-t', '3', '-i', `${out}/frame-empty.png`, '-filter_complex', '[0:v][1:v]concat=n=2:v=1,fps=5,format=yuv420p', `${out}/camera.y4m`]);
   // a phone photo of a card on a table: smaller, turned 2°, soft, JPEG
   execFileSync('convert', [`${out}/kraul.jpg`, '-resize', '60%', '-background', '#4a4038', '-rotate', '2', '-gravity', 'center', '-extent', '135%x120%', '-blur', '0x0.6', '-quality', '75', `${out}/kraul-photo.jpg`]);
 
@@ -94,6 +95,24 @@ try {
   page.on('dialog', (d) => d.accept());
   await page.goto(`${base}#/scan`);
 
+  const hash = () => page.evaluate(() => location.hash);
+  const onScan = () => page.waitForFunction(() => location.hash === '#/scan', null, { timeout: 10000 });
+  const cardOpen = (id, timeout) => page.waitForFunction((cid) => location.hash.startsWith(`#/card/${cid}`), id, { timeout });
+  const qtyOf = () => page.evaluate(() => Number(document.querySelector('[data-testid="scanned-row"]')?.getAttribute('data-qty') ?? 0));
+  const camState = () => page.getAttribute('.scan-cam', 'data-camera');
+  const statusText = () => page.evaluate(() => document.querySelector('[data-testid="scan-status"]')?.textContent ?? '');
+  const tapBack = () => page.locator('.pane:not([hidden]) button[aria-label="Back"]').click();
+  const tapTab = (name) => page.locator('nav.tabbar a', { hasText: name }).click();
+  /** the camera states seen over a while (to show it never restarted) */
+  const camStates = async (ms) => {
+    const seen = new Set();
+    for (const end = Date.now() + ms; Date.now() < end; ) {
+      seen.add(await camState());
+      await page.waitForTimeout(100);
+    }
+    return [...seen].join('/');
+  };
+
   // ---- 3. camera + reader ----
   await page.getByRole('button', { name: 'Start camera' }).click();
   await page.waitForSelector('.scan-cam[data-camera="on"]', { timeout: 20000 });
@@ -103,64 +122,141 @@ try {
     const el = document.querySelector('.scan-cam');
     return { w: el.clientWidth, h: el.clientHeight };
   });
+  const switches = await page.evaluate(() => [...document.querySelectorAll('.scan-bar [role="switch"]')].map((x) => `${x.getAttribute('aria-label')}=${x.checked}`));
   ok(
     'camera starts with the card outline; the reader loads from this site (no CDN)',
     (await page.locator('.scan-guide').count()) === 1 && cdn.length === 0 && Math.abs(liveView.h - view.h) <= 2,
     `reader ready in ${((Date.now() - t0) / 1000).toFixed(1)} s, camera box ${liveView.w}×${liveView.h}${cdn.length ? `; CDN: ${cdn[0]}` : ''}`,
   );
+  ok('Auto and Open card switches are on by default', switches.join() === 'Read automatically=true,Open each card after reading it=true', switches.join(', '));
   await shot('camera');
 
-  const row = page.locator('[data-testid="scanned-row"]').first();
-  await row.waitFor({ timeout: 60000 });
-  const first = { sid: await row.getAttribute('data-sid'), set: await row.getAttribute('data-set'), cn: await row.getAttribute('data-cn'), how: await row.getAttribute('data-how'), text: (await row.textContent()).replace(/\s+/g, ' ') };
-  ok('auto scan reads Sol Ring with its exact printing (C21 #263) and shows the price', first.sid === sol.id && first.how === 'printing' && /Sol Ring/.test(first.text) && /\$\d/.test(first.text), first.text);
-  const hitText = (await page.locator('[data-testid="scan-hit"]').textContent().catch(() => '')) ?? '';
-  ok('the camera view confirms the card it read', /✓ Sol Ring/.test(hitText) && /C21 #263/.test(hitText), hitText);
-  await shot('scanned');
+  // ---- 4. a card the camera reads opens its page, as from Search ----
+  await cardOpen(sol.id, 90000);
+  await page.waitForSelector('.pane:not([hidden]) .print.selected', { timeout: 20000 });
+  const cp = await page.evaluate(() => {
+    const p = document.querySelector('.pane:not([hidden])');
+    return {
+      hash: location.hash,
+      title: p.querySelector('.card-title')?.textContent,
+      badge: [...p.querySelectorAll('.card-head .badge')].map((b) => b.textContent).join(' | '),
+      prices: /Prices & links/.test(p.textContent),
+      selected: p.querySelector('.print.selected .cn')?.textContent ?? '',
+      note: !!p.querySelector('[data-testid="scan-note"]'),
+      tab: document.querySelector('nav.tabbar a.active')?.textContent,
+    };
+  });
+  const row0 = await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="scanned-row"]');
+    return el && { sid: el.dataset.sid, how: el.dataset.how, qty: Number(el.dataset.qty), text: el.textContent.replace(/\s+/g, ' ') };
+  });
+  ok(
+    'a card the camera reads opens its page, as from Search: Sol Ring with C21 #263 picked under Versions, prices and links',
+    cp.hash === `#/card/${sol.id}` && cp.title === 'Sol Ring' && /C21 · #263/.test(cp.badge) && cp.prices && cp.selected === '#263' && !cp.note && cp.tab === 'Scan',
+    `${cp.title} · ${cp.badge} · picked ${cp.selected} · in the ${cp.tab} tab`,
+  );
+  ok('it is also on the Scanned list, once, with its exact printing and price', row0?.sid === sol.id && row0.how === 'printing' && row0.qty === 1 && /\$\d/.test(row0.text), row0?.text);
+  await shot('card-page');
+  const under = await camStates(2000);
+  ok('under the card page the camera stays on and nothing more is read', under === 'on' && (await qtyOf()) === 1 && (await hash()) === `#/card/${sol.id}`, `camera ${under}, qty ${await qtyOf()}`);
 
-  // the card is in view 4 s, gone 2 s, back again: one more copy per pass, not one per read
-  await page.waitForFunction(() => Number(document.querySelector('[data-testid="scanned-row"]')?.getAttribute('data-qty')) >= 2, null, { timeout: 45000 });
-  const tq = Date.now();
-  await page.waitForTimeout(3000);
-  const qty = Number(await row.getAttribute('data-qty'));
-  const rows = await page.locator('[data-testid="scanned-row"]').count();
-  ok('a card in view is added once; after it leaves and comes back it counts as another copy', qty >= 2 && qty <= 3 && rows === 1, `qty ${qty} after ${((Date.now() - tq) / 1000 + 0).toFixed(0)} s more, ${rows} row`);
+  // ---- 5. Back: scanning goes on at once; the same card opens again only after it left the frame ----
+  await tapBack();
+  await onScan();
+  const afterBack = await camStates(1200);
+  ok('Back returns to the camera at once (no restart)', afterBack === 'on', `camera ${afterBack}`);
+  // the video's next pass: the card leaves the frame for 3 s and comes back
+  await cardOpen(sol.id, 30000);
+  const q2 = await qtyOf();
+  ok('when the card leaves the frame and comes back, it opens again and counts as another copy', q2 === 2, `qty ${q2}`);
+  // Back at once: this time the card is still in front of the camera for several seconds
+  await tapBack();
+  await onScan();
+  let reopened = false;
+  let left = false;
+  for (const end = Date.now() + 3500; Date.now() < end; ) {
+    if (/Hold a card/.test(await statusText())) left = true;
+    if ((await hash()) !== '#/scan') {
+      reopened = true;
+      break;
+    }
+    await page.waitForTimeout(100);
+  }
+  ok('back on the camera with the same card still in front: not opened or counted again', !reopened && !left && (await qtyOf()) === 2, `reopened ${reopened}, card left the frame ${left}, status “${await statusText()}”, qty ${await qtyOf()}`);
 
-  // ---- 4. leaving the tab turns the camera off; coming back turns it on ----
-  await page.locator('nav.tabbar a', { hasText: 'Search' }).click();
-  await page.waitForSelector('.scan-cam[data-camera="off"]', { state: 'attached', timeout: 5000 });
-  const camOff = await page.evaluate(() => document.querySelector('.scan-cam video').srcObject === null);
-  await page.locator('nav.tabbar a', { hasText: 'Scan' }).click();
-  await page.waitForSelector('.scan-cam[data-camera="on"]', { timeout: 20000 });
-  ok('switching tabs turns the camera off; back on Scan it restarts and the list is kept', camOff && (await page.locator('[data-testid="scanned-row"]').count()) === 1, `video stream released: ${camOff}`);
-
-  // ---- 5. View opens the card page inside the Scan tab ----
+  // ---- 6. a minute on a card page turns the camera off; Back turns it on again ----
   await page.getByRole('button', { name: 'View Sol Ring' }).click();
-  await page.waitForFunction((id) => location.hash === `#/card/${id}`, sol.id);
-  await page.waitForSelector('.pane:not([hidden]) h1');
-  const camOnCard = await page.getAttribute('.scan-cam', 'data-camera');
-  const activeTab = await page.locator('nav.tabbar a.active').textContent();
-  await page.goBack();
-  await page.waitForFunction(() => location.hash === '#/scan');
+  await cardOpen(sol.id, 5000);
+  const th = Date.now();
+  await page.waitForSelector('.scan-cam[data-camera="off"]', { state: 'attached', timeout: 75000 });
+  const heldFor = (Date.now() - th) / 1000;
+  const released = await page.evaluate(() => document.querySelector('.scan-cam video').srcObject === null);
+  await tapBack();
+  await onScan();
   await page.waitForSelector('.scan-cam[data-camera="on"]', { timeout: 20000 });
-  ok('View opens the card page in the Scan tab (camera off meanwhile); Back returns to the camera and list', camOnCard === 'off' && activeTab === 'Scan', `camera ${camOnCard} on the card page, tab ${activeTab}`);
+  ok('after a minute on a card page the camera turns off; Back turns it on again', heldFor > 57 && heldFor < 68 && released, `off after ${heldFor.toFixed(0)} s, stream released ${released}`);
 
-  // ---- 6. a photo ----
+  // ---- 7. another tab turns the camera off at once, also from a card page, and it stays off under the card page ----
+  await page.getByRole('button', { name: 'View Sol Ring' }).click();
+  await cardOpen(sol.id, 5000);
+  await tapTab('Search');
+  await page.waitForSelector('.scan-cam[data-camera="off"]', { state: 'attached', timeout: 3000 });
+  await tapTab('Scan');
+  await cardOpen(sol.id, 5000); // the Scan tab still shows the card page (each tab keeps its place)
+  const stillOff = await camStates(1500);
+  await tapBack();
+  await onScan();
+  await page.waitForSelector('.scan-cam[data-camera="on"]', { timeout: 20000 });
+  ok('another tab turns the camera off at once, even from a card page; it stays off under the card page until Back', stillOff === 'off' && (await page.locator('[data-testid="scanned-row"]').count()) === 1, `camera under the card page after coming back: ${stillOff}`);
+
+  // ---- 8. nothing is read or opened while the Add all sheet is open ----
+  const q8 = await qtyOf();
+  await page.getByRole('button', { name: 'Add all…' }).click();
+  await page.waitForSelector('.sheet', { timeout: 5000 });
+  await page.waitForTimeout(12000); // more than one pass of the video
+  const sheetStill = await page.locator('.sheet').count();
+  const h8 = await hash();
+  const q8b = await qtyOf();
+  await page.locator('.sheet button[aria-label="Close"]').click();
+  await page.getByRole('switch', { name: 'Open each card after reading it' }).click(); // off, for the next check
+  ok('while the Add all sheet is open nothing is read or opened', sheetStill === 1 && h8 === '#/scan' && q8b === q8, `12 s: still on ${h8}, qty ${q8} → ${q8b}`);
+
+  // ---- 9. Open card off: a card read only goes on the list ----
+  await page.waitForFunction((q) => Number(document.querySelector('[data-testid="scanned-row"]')?.getAttribute('data-qty')) > q, q8b, { timeout: 30000 });
+  await page.waitForTimeout(500);
+  ok('with Open card off, a card read only goes on the Scanned list', (await hash()) === '#/scan' && (await qtyOf()) === q8b + 1, `qty ${q8b} → ${await qtyOf()}, still on ${await hash()}`);
+
+  // ---- 10. a photo opens its card page; a printing that wasn't read is pointed out ----
+  // Open card back on (the switches hide with the camera); the card in front was just read, so nothing opens now
+  await page.getByRole('switch', { name: 'Open each card after reading it' }).click();
   await page.getByRole('button', { name: 'Stop camera' }).click();
   await page.waitForSelector('.scan-cam[data-camera="off"]', { state: 'attached' });
+  const hStop = await hash();
   await page.setInputFiles('[data-testid="scan-photo"]', `${out}/kraul-photo.jpg`);
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="scanned-row"]').length === 2, null, { timeout: 60000 });
-  const top = page.locator('[data-testid="scanned-row"]').first();
-  const kraulText = (await top.textContent()).replace(/\s+/g, ' ');
-  ok('a photo of a card on a table (smaller, turned, soft) is read', (await top.getAttribute('data-sid')) === kraul.id, `${kraulText} (printing found by: ${await top.getAttribute('data-how')})`);
-  await shot('photo');
+  await cardOpen(kraul.id, 60000);
+  await page.waitForSelector('.pane:not([hidden]) .card-title', { timeout: 20000 });
+  const kp = await page.evaluate(() => ({
+    hash: location.hash,
+    title: document.querySelector('.pane:not([hidden]) .card-title')?.textContent,
+    note: document.querySelector('.pane:not([hidden]) [data-testid="scan-note"]')?.textContent ?? '',
+  }));
+  const krow = await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="scanned-row"]');
+    return el && { sid: el.dataset.sid, how: el.dataset.how, text: el.textContent.replace(/\s+/g, ' ') };
+  });
+  ok('a photo of a card on a table (smaller, turned, soft) is read and its page opens', hStop === '#/scan' && krow?.sid === kraul.id && kp.title === 'Kraul Whipcracker', `${krow?.text} (printing found by: ${krow?.how})`);
+  const noteOk = krow?.how === 'printing' ? kp.note === '' && !kp.hash.includes('?') : kp.hash.endsWith(`?scan=${krow?.how}`) && /Versions/.test(kp.note);
+  ok('when the printing was not read, the card page says so', noteOk, kp.note || '(printing read: no note)');
+  await shot('photo-card');
+  await tapBack();
+  await onScan();
 
-  // ---- 7. reload: the Scan tab and its list come back ----
+  // ---- 11. reload: the Scan tab and its list come back ----
   await page.reload();
   await page.waitForSelector('[data-testid="scanned-row"]');
   ok('after an app reload the Scan tab and the Scanned list are still there', (await page.evaluate(() => location.hash)) === '#/scan' && (await page.locator('[data-testid="scanned-row"]').count()) === 2);
 
-  // ---- 8. remove + undo ----
+  // ---- 12. remove + undo ----
   await page.getByRole('button', { name: 'Remove Kraul Whipcracker' }).click();
   const afterRemove = await page.locator('[data-testid="scanned-row"]').count();
   await page.locator('.toast button', { hasText: 'Undo' }).click();

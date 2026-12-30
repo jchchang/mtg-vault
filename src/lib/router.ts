@@ -23,11 +23,12 @@ import {
   pathOf,
   type Route,
   type TabName,
+  tabRootState,
   validNav,
   visiblePaneKey,
 } from './nav';
 
-export { paneKey, parseRoute, pathOf, TAB_NAMES, visiblePaneKey } from './nav';
+export { paneKey, parseRoute, pathOf, TAB_NAMES, tabRootState, visiblePaneKey } from './nav';
 export type { NavState, Route, TabName } from './nav';
 
 /** Lists live in the Decks or Collection tab depending on their type; App registers the lookup. */
@@ -105,6 +106,10 @@ const subscribe = (l: () => void) => {
 };
 export function useNav(): NavState {
   return useSyncExternalStore(subscribe, () => nav);
+}
+/** tabRootState of one tab, live; re-renders only when that changes (not on every navigation elsewhere) */
+export function useTabRootState(tab: TabName): ReturnType<typeof tabRootState> {
+  return useSyncExternalStore(subscribe, () => tabRootState(nav, tab));
 }
 export const getNav = () => nav;
 

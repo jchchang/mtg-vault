@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fixListRoutes, fromPath, type NavState, nextNav, paneKey, pathOf, visiblePaneKey } from './nav';
+import { fixListRoutes, fromPath, type NavState, nextNav, paneKey, pathOf, tabRootState, visiblePaneKey } from './nav';
 import { badgeText, infoForName, ownedIndex, placesSummary } from './owned';
 import { isStale, priceAsOf } from './pricing';
 import type { CardList, Entry } from './types';
@@ -45,6 +45,18 @@ describe('tab stacks', () => {
     expect(fromPath('card/abc')).toMatchObject({ active: 'search', stacks: { search: ['search', 'card/abc'] } });
     expect(fromPath('life')).toMatchObject({ active: 'decks', stacks: { decks: ['decks'] }, overlay: 'life' });
     expect(fromPath('')).toMatchObject({ active: 'search', stacks: { search: ['search'] } });
+  });
+  it('tabRootState: a card opened from the Scan tab covers the camera view; another tab or a full-screen page is away', () => {
+    let n: NavState = { active: 'scan', stacks: { scan: ['scan'] }, overlay: null };
+    expect(tabRootState(n, 'scan')).toBe('showing');
+    n = nextNav(n, 'card/abc?scan=name', false, listTab);
+    expect(n.stacks.scan).toEqual(['scan', 'card/abc?scan=name']);
+    expect(tabRootState(n, 'scan')).toBe('covered');
+    expect(tabRootState(nextNav(n, 'card/def', true, listTab), 'scan')).toBe('covered'); // another printing picked
+    expect(tabRootState(nextNav(n, 'search', false, listTab), 'scan')).toBe('away');
+    expect(tabRootState(nextNav(n, 'login', false, listTab), 'scan')).toBe('away');
+    expect(tabRootState(nextNav(n, 'list/deck1', false, listTab), 'scan')).toBe('away'); // a deck from "Already have it?"
+    expect(tabRootState({ active: 'scan', stacks: {}, overlay: null }, 'scan')).toBe('showing');
   });
   it('closes a deck deleted elsewhere and moves a deck opened before lists loaded', () => {
     const n: NavState = { active: 'decks', stacks: { decks: ['decks', 'list/deckGone', 'card/x'], collection: ['collection', 'list/deck2'] }, overlay: null };

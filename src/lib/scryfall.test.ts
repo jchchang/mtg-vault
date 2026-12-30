@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { laneOf, PAUSE_MS, RateLimitError, sf } from './scryfall';
+import { getPrints, laneOf, PAUSE_MS, RateLimitError, sf } from './scryfall';
+
+// no IndexedDB in tests: load straight through, and record what would be cached
+const idbSet = vi.hoisted(() => vi.fn(async (_key: string, _value: unknown) => undefined));
+vi.mock('./idb', () => ({
+  cached: async (_key: string, _maxAgeMs: number, load: () => Promise<unknown>) => load(),
+  idbGet: async () => undefined,
+  idbSet,
+}));
 
 describe('Scryfall rate limits (scryfall.com/docs/api/rate-limits)', () => {
   it('laneOf: search / named / random / collection are the 2-per-second endpoints', () => {
@@ -65,5 +73,40 @@ describe('Scryfall rate limits (scryfall.com/docs/api/rate-limits)', () => {
       expect(after.status).toBe('fulfilled');
       expect(calls.length).toBe(n + 1);
     });
+  });
+});
+
+describe('getPrints: printings the scanner looked up by name', () => {
+  let data: { id: string; oracle_id: string; name: string }[] = [];
+  beforeEach(() => {
+    // (later than the 30 s pause of the test above, which shares the module's clock state)
+    vi.useFakeTimers({ now: 10_000_000 });
+    idbSet.mockClear();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ object: 'list', data, has_more: false }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const load = async (card: { name: string; oracle_id?: string }) => {
+    const p = getPrints({ name: card.name, oracle_id: card.oracle_id });
+    await vi.runAllTimersAsync();
+    return p;
+  };
+  const keys = () => idbSet.mock.calls.map((c) => c[0]);
+
+  it('are also filed under the card id, where the card page looks (no second search)', async () => {
+    data = [{ id: 'a', oracle_id: 'o1', name: 'Sol Ring' }, { id: 'b', oracle_id: 'o1', name: 'Sol Ring' }];
+    expect((await load({ name: 'Sol Ring' })).map((c) => c.id)).toEqual(['a', 'b']);
+    expect(keys()).toEqual(['sf:prints:o1']);
+    expect(idbSet.mock.calls[0][1]).toHaveLength(2);
+  });
+
+  it('not when one name belongs to different cards, nor when looked up by id already', async () => {
+    data = [{ id: 'a', oracle_id: 'o1', name: 'Everythingamajig' }, { id: 'b', oracle_id: 'o2', name: 'Everythingamajig' }];
+    await load({ name: 'Everythingamajig' });
+    data = [{ id: 'c', oracle_id: 'o3', name: 'Fog' }];
+    await load({ name: 'Fog', oracle_id: 'o3' });
+    expect(keys()).toEqual([]);
   });
 });

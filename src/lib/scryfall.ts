@@ -218,6 +218,9 @@ export async function getPrints(card: Pick<ScryfallCard, 'oracle_id' | 'name'>, 
       pages++;
     }
     all.forEach((c) => mem.set(c.id, c));
+    // looked up by name (the scanner): file them under the card's id too, where its card page looks (no second search)
+    const oid = all[0]?.oracle_id;
+    if (!card.oracle_id && oid && all.every((c) => c.oracle_id === oid)) void idbSet(`sf:prints:${oid}`, all);
     return all;
   });
 }

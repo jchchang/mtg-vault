@@ -59,6 +59,8 @@ export default function CardScreen() {
 
   const byName = route.params[0] === 'name';
   const key = byName ? route.params[1] : route.params[0];
+  /** opened by the Scan tab: how its printing was found (picking another version drops it) */
+  const scanHow = route.query.get('scan');
 
   useEffect(() => {
     let alive = true;
@@ -151,6 +153,14 @@ export default function CardScreen() {
           </div>
         </div>
       </div>
+
+      {scanHow === 'name' || scanHow === 'partial' ? (
+        <div className="scan-note" role="note" data-testid="scan-note">
+          {scanHow === 'name'
+            ? 'Scanned by name only: the set and number weren’t read. Pick your printing under Versions.'
+            : 'The set or number was only partly read. Check this is your printing under Versions.'}
+        </div>
+      ) : null}
 
       <OwnedPanel oracleId={card.oracle_id ?? card.id} sid={card.id} />
 

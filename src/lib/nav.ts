@@ -72,6 +72,15 @@ export function pathOf(n: NavState): string {
   return stack?.[stack.length - 1] ?? n.active;
 }
 
+/**
+ * Where a tab's first screen stands: 'showing'; 'covered' by a screen opened inside that tab (e.g. a card page opened
+ * from the Scan tab), with the tab still in front; or 'away' (another tab, or a full-screen page over the tabs).
+ */
+export function tabRootState(n: NavState, tab: TabName): 'showing' | 'covered' | 'away' {
+  if (n.overlay || n.active !== tab) return 'away';
+  return (n.stacks[tab]?.length ?? 1) > 1 ? 'covered' : 'showing';
+}
+
 export function visiblePaneKey(n: NavState): string {
   if (n.overlay) return overlayKey(n.overlay);
   const stack = n.stacks[n.active] ?? [n.active];

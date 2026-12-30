@@ -6,8 +6,22 @@ import type { NameIndex } from '../lib/fuzzy';
 import { loadNameIndex, useLocalStorage, usePricing } from '../lib/hooks';
 import { loadOcr, onOcrStatus, readInfo, readPhoto, readTitle, snapshot, stopOcrSoon, thumbnail } from '../lib/ocr';
 import { placesSummary } from '../lib/owned';
-import { navigate, usePaneState, usePaneVisible } from '../lib/router';
-import { guardStep, guideRect, type InfoRead, meanAbsDiff, type NameMatch, NEW_GUARD, type Rect, stdDev, viewToSource } from '../lib/scan';
+import { getNav, navigate, tabRootState, usePaneState, useTabRootState } from '../lib/router';
+import {
+  CAMERA_HOLD_MS,
+  type CameraInputs,
+  cameraRuns,
+  guardStep,
+  guideRect,
+  type InfoRead,
+  meanAbsDiff,
+  type NameMatch,
+  NEW_GUARD,
+  nextCameraHold,
+  type Rect,
+  stdDev,
+  viewToSource,
+} from '../lib/scan';
 import { addScanned, clearScanned, removeScanned, resolvePrinting, type ScanHow, type ScannedCard, scannedTotals, useScanned } from '../lib/scanned';
 import { getCard, getCollection, imageFromId } from '../lib/scryfall';
 import { buildEntry, useStore, writeEntries } from '../lib/store';
@@ -50,13 +64,17 @@ interface Hit {
 }
 
 export default function ScanScreen() {
-  const visible = usePaneVisible();
+  // showing / covered by a card page opened here / away (another tab): see tabRootState
+  const where = useTabRootState('scan');
+  const visible = where === 'showing';
   const docVisible = useDocVisible();
   const items = useScanned();
   const owned = useOwned();
   const pricing = usePricing();
   const [camWanted, setCamWanted] = usePaneState('camera', false);
   const [auto, setAuto] = usePaneState('auto', true);
+  /** open each card's page (as from Search) as soon as it is read */
+  const [openCard, setOpenCard] = usePaneState('openCard', true);
   const [addKey, setAddKey] = usePaneState<string | null>('add', null);
   const [addAllOpen, setAddAllOpen] = usePaneState('addAll', false);
   const [cam, setCam] = useState<CamState>(() => (typeof navigator.mediaDevices?.getUserMedia === 'function' ? 'off' : 'unsupported'));
@@ -79,11 +97,35 @@ export default function ScanScreen() {
   const prevThumb = useRef<Uint8Array | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const scanning = visible && docVisible && camWanted;
+  // ---- camera on while the Scan screen shows, and kept on (not reading) for a while under a card opened from it ----
+  const camIn: CameraInputs = { wanted: camWanted, appVisible: docVisible, where };
+  const [camPrev, setCamPrev] = useState(camIn);
+  const [hold, setHold] = useState(false);
+  if (camPrev.wanted !== camIn.wanted || camPrev.appVisible !== camIn.appVisible || camPrev.where !== camIn.where) {
+    // decided while rendering, so opening a card doesn't stop the camera for one render and start it again
+    setCamPrev(camIn);
+    setHold(nextCameraHold(camPrev, camIn, hold));
+  }
+  useEffect(() => {
+    if (!hold) return;
+    const t = setTimeout(() => setHold(false), CAMERA_HOLD_MS);
+    return () => clearTimeout(t);
+  }, [hold]);
+  const camOn = cameraRuns(camIn, hold);
+  /** reading pauses while a sheet (Add, Add all) is open over the camera view */
+  const sheetOpen = !!addKey || addAllOpen;
+
+  // what addRead needs to know when a read finishes (it may finish after the screen changed)
+  const openRef = useRef(openCard);
+  const sheetRef = useRef(sheetOpen);
+  useEffect(() => {
+    openRef.current = openCard;
+    sheetRef.current = sheetOpen;
+  });
 
   // ---- every card name, for matching what the camera reads ----
   useEffect(() => {
-    if (!scanning || index) return;
+    if (!camOn || index) return;
     let alive = true;
     loadNameIndex()
       .then((i) => alive && setIndex(i))
@@ -91,11 +133,11 @@ export default function ScanScreen() {
     return () => {
       alive = false;
     };
-  }, [scanning, index]);
+  }, [camOn, index]);
 
-  // ---- OCR engine: started with the camera, freed a minute after leaving the tab ----
+  // ---- OCR engine: started with the camera, freed a minute after the camera stops ----
   useEffect(() => {
-    if (!scanning) {
+    if (!camOn) {
       stopOcrSoon();
       setOcr('idle');
       return;
@@ -112,11 +154,11 @@ export default function ScanScreen() {
       alive = false;
       off();
     };
-  }, [scanning, visible]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [camOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ---- camera: on only while the Scan tab is showing and the app is in front ----
+  // ---- camera: on only while the Scan tab is in front (see camOn) and the app is in front ----
   useEffect(() => {
-    if (!scanning || cam === 'unsupported') return;
+    if (!camOn || cam === 'unsupported') return;
     let cancelled = false;
     setCam('starting');
     (async () => {
@@ -149,11 +191,19 @@ export default function ScanScreen() {
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
       if (videoRef.current) videoRef.current.srcObject = null;
-      guardRef.current = NEW_GUARD;
+      // (guardRef is kept: the card last read may still be in front when the camera comes back, and must not count again)
       prevThumb.current = null;
       setCam((c) => (c === 'unsupported' ? c : 'off'));
     };
-  }, [scanning, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [camOn, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- back on the camera view (the camera kept running under a card page): make sure the picture plays ----
+  useEffect(() => {
+    if (!visible) return;
+    prevThumb.current = null;
+    const v = videoRef.current;
+    if (v?.srcObject && v.paused) void v.play().catch(() => undefined);
+  }, [visible]);
 
   // ---- size of the camera box (for the card outline) ----
   useEffect(() => {
@@ -173,12 +223,17 @@ export default function ScanScreen() {
     return () => clearTimeout(t);
   }, [hit]);
 
-  /** Looks up the printing and puts the card on the Scanned list. */
+  /** Looks up the printing, puts the card on the Scanned list and (Open card on) opens its page, as from Search. */
   const addRead = useCallback(async (name: NameMatch, info: InfoRead) => {
     const { card, how } = await resolvePrinting(name.name, info, name.text);
     const row = addScanned(card, how);
     navigator.vibrate?.(35);
     setHit({ key: row.key, name: card.name, oid: row.oid, label: `${card.set.toUpperCase()} #${card.collector_number}${how === 'printing' ? '' : how === 'partial' ? ' (check the printing)' : ' (printing not read)'}`, at: Date.now() });
+    // only while the camera view is still in front with nothing open on it: a read that finishes after the user went
+    // to another tab must not push a card page there
+    if (openRef.current && !sheetRef.current && tabRootState(getNav(), 'scan') === 'showing') {
+      navigate(`card/${card.id}${how === 'printing' ? '' : `?scan=${how}`}`);
+    }
     return row;
   }, []);
 
@@ -224,9 +279,9 @@ export default function ScanScreen() {
     [index, addRead],
   );
 
-  // ---- automatic reading loop ----
+  // ---- automatic reading loop: only while the camera view itself is in front ----
   useEffect(() => {
-    if (cam !== 'on' || ocr !== 'ready' || !auto || !index) return;
+    if (cam !== 'on' || ocr !== 'ready' || !auto || !index || !visible || sheetOpen) return;
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
@@ -239,7 +294,7 @@ export default function ScanScreen() {
       alive = false;
       clearTimeout(timer);
     };
-  }, [cam, ocr, auto, index, scanOnce]);
+  }, [cam, ocr, auto, index, visible, sheetOpen, scanOnce]);
 
   const onPhoto = async (file: File | undefined) => {
     if (!file) return;
@@ -256,7 +311,7 @@ export default function ScanScreen() {
     } finally {
       setPhotoBusy(false);
       if (fileRef.current) fileRef.current.value = '';
-      if (!scanning) stopOcrSoon();
+      if (!camOn) stopOcrSoon();
     }
   };
 
@@ -289,7 +344,7 @@ export default function ScanScreen() {
   const value = items.reduce((s, it) => s + (pricing.value(it.c, 'nonfoil') ?? 0) * it.qty, 0);
   const hitInfo = hit ? owned.byOracle.get(hit.oid) : undefined;
   // (while the camera is being turned back on, show the camera view, not the Start screen)
-  const live = cam === 'on' || cam === 'starting' || (scanning && cam === 'off');
+  const live = cam === 'on' || cam === 'starting' || (camOn && cam === 'off');
 
   let statusText = status;
   if (cam === 'starting' || cam === 'off') statusText = 'Starting the camera…';
@@ -365,9 +420,9 @@ export default function ScanScreen() {
       </div>
       {live ? (
         <div className="scan-bar">
-          <div className="row scan-auto">
-            <Toggle checked={auto} onChange={setAuto} label="Read automatically" />
-            <span className="small">Auto</span>
+          <div className="scan-switches">
+            <Toggle checked={auto} onChange={setAuto} label="Read automatically" text="Auto" />
+            <Toggle checked={openCard} onChange={setOpenCard} label="Open each card after reading it" text="Open card" />
           </div>
           <button className="shutter" aria-label="Scan now" disabled={cam !== 'on' || ocr !== 'ready'} onClick={() => void scanOnce(true)}>
             <span />

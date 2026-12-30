@@ -22,12 +22,15 @@ can sign in from any device.
    Printings you own say **Own N** in the version list.
    **Add it:** tap **+** (top right, or next to a specific printing) → pick a binder or deck → quantity → **Add**.
 5. **Scan cards:** tap **Scan** (middle of the tab bar) → **Start camera** and hold one card inside the frame, name at the
-   top, in good light. Each card it reads goes to the **Scanned** list with its price and whether you already have it
-   (the camera view also says "You own 2 · in 1 binder · 1 deck"). On cards printed since mid-2014 it also reads the set
-   code and collector number at the bottom left, so you get that exact printing; otherwise check the printing with 👁.
-   A card held in view is added once; take it away and show it again for a second copy. **Auto** off = read only when you
-   tap the round button. **Photo** reads a picture instead (no camera needed). Then **+** adds one card (with its count),
-   or **Add all…** puts the whole list in a binder, deck or list. The camera is off whenever you leave the tab; the
+   top, in good light. Each card it reads opens its **card page**, just like from Search: price, links, *Already have
+   it?* ("You own 2 · in 1 binder · 1 deck"), all versions and **+** to add it. On cards printed since mid-2014 it also
+   reads the set code and collector number at the bottom left, so the page opens on that exact printing; otherwise the
+   page says so — pick yours under Versions. **Back** returns to the camera, which kept running, so the next card reads
+   at once. Every card read also goes on the **Scanned** list below the camera, with its price and whether you have it.
+   A card held in view counts once; take it away and show it again for a second copy. **Open card** off = cards only go
+   on the list (faster for a stack of cards). **Auto** off = read only when you tap the round button. **Photo** reads a
+   picture instead (no camera needed). On the list, **+** adds one card (with its count), or **Add all…** puts the whole
+   list in a binder, deck or list. The camera turns off when you leave the tab, or after a minute on a card page; the
    Scanned list stays on this device until you clear it. The first start downloads the reader (about 5 MB, once).
    *Tips:* even light, no glare (tilt foils), the card flat and filling the outline. English cards only; cards printed
    before mid-2014 have no set line, so check their printing. In tests it named 94% of camera-like photos correctly and
@@ -66,7 +69,7 @@ can sign in from any device.
 | Card page | Image (flip for double-faced cards), rules text, all printings grouped by set with TCGplayer Low/Mid/Market per finish, legality in 16 formats, rulings, Game Changer badge, where you already have it |
 | Already have it? | Before adding, from search or from *Add card by name*: **Own N** / **In …** badges on suggestions, results and recent cards; on the card page, the add sheet and the version picker: total owned (binders), which binders / decks / lists have it (tap to open), copies of this printing, and how many the target deck or list already has; **Own N** on owned printings. Matched by card (any printing) and by exact printing |
 | Prices | Main + second reference price: TCGplayer Market / Low / Mid, Card Kingdom (retail), Cardmarket (trend); shown in US$, NT$ or € (daily exchange rates). Used for totals, card rows, sorting and the version pickers. Refreshed three times a day; "Prices as of …" on Collection |
-| Scan | Camera scanner in its own tab (on-device text recognition, Tesseract.js): reads the card name and, on cards printed since mid-2014, the set code and collector number for the exact printing. Auto mode adds each new card once; the shutter button reads on demand; Photo reads a picture. The Scanned list shows price and "already have it", with View, Add (one card, with its count) and Add all to a binder, deck or list; it stays on the device. The camera is off whenever the tab is not showing |
+| Scan | Camera scanner in its own tab (on-device text recognition, Tesseract.js): reads the card name and, on cards printed since mid-2014, the set code and collector number for the exact printing. Each card read opens its card page as from Search (on that printing, or with a note to pick the printing when it wasn't read); Back resumes scanning at once. Open card off just collects. Auto mode reads each new card once; the shutter button reads on demand; Photo reads a picture. The Scanned list shows price and "already have it", with View, Add (one card, with its count) and Add all to a binder, deck or list; it stays on the device. The camera is off whenever the Scan tab is not showing, except up to a minute under a card page opened from it (so Back doesn't restart it) |
 | Prices & links | Per printing and finish: TCGplayer, Card Kingdom and Cardmarket prices, each with an **Open** link to that exact printing; links to MTGGoldfish, Dragon Shield and Scryfall (MTGGoldfish's and Dragon Shield's terms don't allow copying their prices). Links only: no carts |
 | Collection | Binders (owned cards), lists (wishlists/trades, not counted), "All collection", total value in your main and second price, value split by binder, purchase price total, 30-day value history (TCGplayer Market). Binder/list rows: **👁 View** and **✏️ Edit** |
 | Tabs | Each tab keeps its own screens (e.g. Decks → deck → Stats), section, filters, sort, view mode, scroll position, search text and open sheets, also when the app updates itself (saved on the device). Live data (price settings, edits on other devices, new prices) updates in place. Tap the active tab to go back to its first screen |
@@ -142,7 +145,7 @@ React 19 + TypeScript + Vite (PWA)      GitHub Pages (static hosting)
 * `src/lib/store.ts` – auth + Firestore sync · `firestore.rules` – per-user security rules
 * `src/lib/nav.ts` – per-tab navigation rules · `src/lib/router.ts` – tab stacks, history, saved tab state and scroll
 * `src/lib/owned.ts` – "already have it" index (by card and by printing) · `src/components/Owned.tsx` – badges and panel
-* `src/lib/scan.ts` – name matching, set / collector-number parsing, camera read rules · `src/lib/ocr.ts` – Tesseract.js worker
+* `src/lib/scan.ts` – name matching, set / collector-number parsing, camera read and on/off rules · `src/lib/ocr.ts` – Tesseract.js worker
   and image preparation · `src/lib/scanned.ts` – the Scanned list · `src/screens/ScanScreen.tsx` – camera UI
 * `src/lib/scryfall.ts` – Scryfall client within its [rate limits](https://scryfall.com/docs/api/rate-limits) (search, named
   and collection 2 per second; after a 429 nothing is sent for 30 s)

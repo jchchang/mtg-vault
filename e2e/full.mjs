@@ -464,21 +464,26 @@ try {
   ok('deck tile shows the estimated bracket', /Bracket 3$/.test(tile), tile);
   await shot(d2.page, 'device2-decks');
 
-  // ---------- Scan tab (photo): already-have-it on a scanned card, Add one, Add all ----------
+  // ---------- Scan tab (photo): the scanned card's page opens with already-have-it; Add one, Add all ----------
   const solImg = await (await fetch('https://api.scryfall.com/cards/c21/263', { headers: { 'User-Agent': 'mtg-vault-e2e/1.0', Accept: 'application/json' } })).json();
   await writeFile(`${out}/scan-sol-ring.jpg`, Buffer.from(await (await fetch(solImg.image_uris.large, { headers: { 'User-Agent': 'mtg-vault-e2e/1.0' } })).arrayBuffer()));
   const scanRow = () => d2.page.locator(onScreen('[data-testid="scanned-row"]')).first();
-  const scanPhoto = async () => {
-    await d2.page.waitForSelector(onScreen('[data-testid="scan-hit"]'), { state: 'detached', timeout: 10000 });
+  /** reads the photo; the card's page opens (as from Search): what it says, then Back to the Scan tab */
+  const scanPhoto = async (shotName) => {
     await d2.page.setInputFiles(onScreen('[data-testid="scan-photo"]'), `${out}/scan-sol-ring.jpg`);
-    await d2.page.waitForSelector(onScreen('[data-testid="scan-hit"]'), { timeout: 60000 });
-    return (await d2.page.locator(onScreen('[data-testid="scan-hit"]')).innerText()).replace(/\s+/g, ' ');
+    await d2.page.waitForFunction((id) => location.hash.startsWith(`#/card/${id}`), solImg.id, { timeout: 60000 });
+    await d2.page.waitForSelector(onScreen('[data-testid="owned"]'), { timeout: 30000 });
+    const head = (await d2.page.locator(onScreen('.card-head')).innerText()).replace(/\s+/g, ' ');
+    const owned = (await d2.page.locator(onScreen('[data-testid="owned"]')).innerText()).replace(/\s+/g, ' ');
+    if (shotName) await shot(d2.page, shotName);
+    await d2.page.locator(onScreen('button[aria-label="Back"]')).click();
+    await d2.page.waitForFunction(() => location.hash === '#/scan', null, { timeout: 10000 });
+    return { head, owned };
   };
   await tab(d2.page, 'Scan');
-  const hit1 = await scanPhoto();
+  const scan1 = await scanPhoto('scan-owned');
   const rowText = (await scanRow().innerText()).replace(/\s+/g, ' ');
-  ok('a scanned card shows whether you already have it, and where', /✓ Sol Ring · C21 #263/.test(hit1) && /You own 2 · in 1 binder · 1 deck/.test(hit1) && /Own 2/.test(rowText), `${hit1} | ${rowText}`);
-  await shot(d2.page, 'scan-owned');
+  ok('a scanned card opens its page, which shows whether you already have it, and where', /C21 · #263/.test(scan1.head) && /You own 2 · in 1 binder · 1 deck/.test(scan1.owned) && /Own 2/.test(rowText), `${scan1.owned} | ${rowText}`);
   await d2.page.getByRole('button', { name: 'Add Sol Ring' }).click();
   await d2.page.waitForSelector('.sheet [data-testid="owned"]');
   const addSheetOwned = (await d2.page.locator('.sheet [data-testid="owned"]').innerText()).replace(/\s+/g, ' ');
@@ -491,8 +496,8 @@ try {
   await d2.page.locator('.sheet button.primary', { hasText: 'Add 1 to My Binder' }).click();
   await d2.page.waitForSelector(onScreen('[data-testid="scanned-row"]'), { state: 'detached', timeout: 15000 });
   await d2.page.waitForSelector('.toast.error', { state: 'detached', timeout: 10000 }).catch(() => undefined);
-  const hit2 = await scanPhoto();
-  ok('Add all puts the scanned cards in the binder and empties the Scanned list', /You own 4/.test(hit2), hit2);
+  const scan2 = await scanPhoto();
+  ok('Add all puts the scanned cards in the binder and empties the Scanned list', /You own 4/.test(scan2.owned), scan2.owned);
 
   // cleanup: delete data via the app
   await tab(d2.page, 'Profile');

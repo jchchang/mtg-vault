@@ -148,11 +148,19 @@ export function Stepper(props: { value: number; onChange: (v: number) => void; m
   );
 }
 
-export function Toggle(props: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
-  return (
-    <label className="toggle">
+/** An iOS-style switch. With `text`, the text sits beside it and tapping the text flips it too. */
+export function Toggle(props: { checked: boolean; onChange: (v: boolean) => void; label: string; text?: ReactNode; className?: string }) {
+  const parts = (
+    <>
       <input type="checkbox" role="switch" aria-label={props.label} checked={props.checked} onChange={(e) => props.onChange(e.target.checked)} />
       <span />
+    </>
+  );
+  if (props.text == null) return <label className="toggle">{parts}</label>;
+  return (
+    <label className={`toggle-row${props.className ? ` ${props.className}` : ''}`}>
+      <span className="toggle">{parts}</span>
+      <span className="toggle-text">{props.text}</span>
     </label>
   );
 }

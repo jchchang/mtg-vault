@@ -4,6 +4,9 @@ import {
   band,
   bestTitle,
   boxBlur3,
+  CAMERA_HOLD_MS,
+  type CameraInputs,
+  cameraRuns,
   clampRect,
   codeDistance,
   findCollectorNumber,
@@ -12,6 +15,7 @@ import {
   looksInverted,
   matchTitle,
   NEW_GUARD,
+  nextCameraHold,
   parseCollectorInfo,
   pickPrinting,
   prepPixels,
@@ -270,6 +274,49 @@ describe('guardStep: when a camera read is a new card', () => {
 
   it('needs two reads in a row of the same name', () => {
     expect(run([sol, { name: 'Sol Talisman', score: 0.8 }, sol]).added).toEqual([]);
+  });
+});
+
+describe('camera on/off around a card page opened from the Scan tab', () => {
+  const at = (where: CameraInputs['where'], o: Partial<CameraInputs> = {}): CameraInputs => ({ wanted: true, appVisible: true, where, ...o });
+  /** feeds the inputs one after another like the Scan screen does; whether the camera runs after each */
+  const run = (steps: CameraInputs[]) => {
+    let prev = steps[0];
+    let hold = false;
+    return steps.map((s, i) => {
+      if (i > 0) hold = nextCameraHold(prev, s, hold);
+      prev = s;
+      return cameraRuns(s, hold);
+    });
+  };
+
+  it('keeps the camera on while a card page opened from the camera view shows, and after Back', () => {
+    expect(run([at('showing'), at('covered'), at('showing')])).toEqual([true, true, true]);
+  });
+
+  it('turns it off for another tab, also from the card page, and does not start it again under the card page', () => {
+    expect(run([at('showing'), at('away')])).toEqual([true, false]);
+    expect(run([at('showing'), at('covered'), at('away'), at('covered'), at('showing')])).toEqual([true, true, false, false, true]);
+  });
+
+  it('turns it off when the app goes to the background, and keeps it off under the card page when the app is back', () => {
+    expect(run([at('showing'), at('covered'), at('covered', { appVisible: false }), at('covered')])).toEqual([true, true, false, false]);
+  });
+
+  it('never runs when the camera was not started or was stopped', () => {
+    expect(run([at('showing', { wanted: false }), at('covered', { wanted: false })])).toEqual([false, false]);
+    expect(run([at('showing'), at('showing', { wanted: false }), at('covered', { wanted: false })])).toEqual([true, false, false]);
+  });
+
+  it('a card page opened while the app was in the background does not hold the camera', () => {
+    expect(run([at('showing', { appVisible: false }), at('covered')])).toEqual([false, false]);
+  });
+
+  it('after the hold timer drops it, the camera stays off under the card page', () => {
+    const covered = at('covered');
+    expect(nextCameraHold(covered, covered, false)).toBe(false);
+    expect(cameraRuns(covered, false)).toBe(false);
+    expect(CAMERA_HOLD_MS).toBe(60_000);
   });
 });
 

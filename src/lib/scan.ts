@@ -425,6 +425,33 @@ export function guardStep(g: ScanGuard, read: Pick<NameMatch, 'name' | 'score'> 
   return { guard: { ...g, pending: read.name, misses: 0 }, add: false };
 }
 
+// ---------------- camera on / off ----------------
+
+/** How long the camera stays on (not reading) while a card page opened from the Scan tab covers the camera view. */
+export const CAMERA_HOLD_MS = 60_000;
+
+export interface CameraInputs {
+  /** the user started the camera and hasn't stopped it */
+  wanted: boolean;
+  /** the app is in front */
+  appVisible: boolean;
+  /** the Scan screen is showing, covered by a screen opened in the Scan tab (a card page), or away (another tab) */
+  where: 'showing' | 'covered' | 'away';
+}
+
+/**
+ * Whether the camera is kept on while the Scan screen is covered, after the inputs change from `prev` to `next`.
+ * Only covering it straight from a running camera view (a card was opened from it) keeps the camera, so Back resumes
+ * at once without asking for the camera again. Another tab, the app going to the background or Stop camera end the
+ * hold, and it doesn't come back until the Scan screen shows again (no camera starting under a card page).
+ */
+export function nextCameraHold(prev: CameraInputs, next: CameraInputs, hold: boolean): boolean {
+  if (!next.wanted || !next.appVisible || next.where !== 'covered') return false;
+  return prev.where === 'showing' && prev.wanted && prev.appVisible ? true : hold;
+}
+
+export const cameraRuns = (s: CameraInputs, hold: boolean): boolean => s.wanted && s.appVisible && (s.where === 'showing' || hold);
+
 // ---------------- geometry ----------------
 
 export interface Rect {
