@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { buildNameIndex, type NameIndex } from './fuzzy';
-import { computeTotals } from './prices';
+import { type PricedTotals, Pricing, totalsFor } from './pricing';
 import { getCardNames } from './scryfall';
-import { useStore } from './store';
+import { ensureStoreDb, useStore } from './store';
 import type { CardList, Entry } from './types';
 
 export function useDebounced<T>(value: T, ms = 150): T {
@@ -58,9 +58,27 @@ export function useEntriesByList(): Map<string, Entry[]> {
   }, [entries]);
 }
 
-export function useListTotals(entries: Entry[] | undefined, boards?: string[]) {
-  const db = useStore((s) => s.priceDb);
-  return useMemo(() => computeTotals(entries ?? [], db, { boards }), [entries, db, boards]);
+/** The user's reference prices (main / second / currency); loads Card Kingdom + Cardmarket data on demand. */
+export function usePricing(): Pricing {
+  const main = useStore((s) => s.settings.mainPrice);
+  const second = useStore((s) => s.settings.secondPrice);
+  const currency = useStore((s) => s.settings.currency);
+  const priceDb = useStore((s) => s.priceDb);
+  const storeDb = useStore((s) => s.storeDb);
+  const fx = useStore((s) => s.meta?.fx?.rates ?? null);
+  const pricing = useMemo(
+    () => new Pricing(main, second === 'none' ? null : second, currency, priceDb, storeDb, fx),
+    [main, second, currency, priceDb, storeDb, fx],
+  );
+  useEffect(() => {
+    if (pricing.needsStoreDb) ensureStoreDb();
+  }, [pricing.needsStoreDb]);
+  return pricing;
+}
+
+export function useListTotals(entries: Entry[] | undefined, boards?: string[]): PricedTotals {
+  const pricing = usePricing();
+  return useMemo(() => totalsFor(entries ?? [], pricing, { boards }), [entries, pricing, boards]);
 }
 
 /** oracle id → total owned copies across binders (lists and decks don't count as "owned"). */

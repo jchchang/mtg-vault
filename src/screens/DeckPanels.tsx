@@ -5,8 +5,8 @@ import { errorToast, Loading, SymbolImg, Toggle } from '../components/ui';
 import { BRACKETS, estimateBracket, GC_CATEGORY_LABEL } from '../lib/bracket';
 import { checkCommanderDeck, type CommanderCheckResult, type DeckCard, type Issue } from '../lib/commander';
 import { checkConstructed } from '../lib/constructed';
-import { formatUSD, priceFor } from '../lib/prices';
 import { navigate } from '../lib/router';
+import { usePricing } from '../lib/hooks';
 import { getCollection } from '../lib/scryfall';
 import { COLOR_KEYS, COLOR_NAMES, deckStats, isLandEntry, shuffle } from '../lib/stats';
 import { updateList, useStore } from '../lib/store';
@@ -220,16 +220,16 @@ function FlagPanel(props: { title: string; empty: string; note: string; rows: { 
 const MANA_VAR: Record<string, string> = { W: '#d28e05', U: '#338ced', R: '#eb6263', B: '#9887ef', G: '#0aac23', C: '#8a8a8a' };
 
 export function DeckStatsPanel({ entries }: { entries: Entry[] }) {
-  const db = useStore((s) => s.priceDb);
+  const pricing = usePricing();
   const s = useMemo(() => deckStats(entries), [entries]);
   const priciest = useMemo(
     () =>
       entries
         .filter((e) => e.board !== 'maybe' && !e.proxy)
-        .map((e) => ({ e, v: (priceFor(e.c, e.finish, db).market ?? 0) * e.qty }))
+        .map((e) => ({ e, v: (pricing.value(e.c, e.finish) ?? 0) * e.qty }))
         .sort((a, b) => b.v - a.v)
         .slice(0, 8),
-    [entries, db],
+    [entries, pricing],
   );
   return (
     <div className="stack">
@@ -255,8 +255,8 @@ export function DeckStatsPanel({ entries }: { entries: Entry[] }) {
         <TableView headers={['Type', 'Cards']} rows={s.types.map((t) => [t.type, t.count])} />
       </div>
       <div className="panel">
-        <h3>Most valuable cards</h3>
-        <RankedBars rows={priciest.map(({ e, v }) => ({ label: e.name, value: v, display: formatUSD(v, { compact: true }) }))} />
+        <h3>Most valuable cards · {pricing.label()}</h3>
+        <RankedBars rows={priciest.map(({ e, v }) => ({ label: e.name, value: v, display: pricing.fmt(v, { compact: true }) }))} />
       </div>
     </div>
   );

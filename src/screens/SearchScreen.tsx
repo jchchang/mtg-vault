@@ -2,11 +2,9 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { IChevron, ISearch, IX } from '../components/icons';
 import { Empty, Loading } from '../components/ui';
 import { searchNames } from '../lib/fuzzy';
-import { useDebounced, useLocalStorage, useNameIndex } from '../lib/hooks';
-import { formatUSD, priceFor } from '../lib/prices';
+import { useDebounced, useLocalStorage, useNameIndex, usePricing } from '../lib/hooks';
 import { navigate, useRoute } from '../lib/router';
-import { autocomplete, cardImage, searchCards, snapFromCard } from '../lib/scryfall';
-import { useStore } from '../lib/store';
+import { autocomplete, cardImage, finishesOf, searchCards, snapFromCard } from '../lib/scryfall';
 import type { ScryfallCard } from '../lib/types';
 
 type Mode = 'name' | 'text' | 'type' | 'advanced';
@@ -56,7 +54,7 @@ export default function SearchScreen() {
   const [recent, setRecent] = useLocalStorage<RecentCard[]>('recent-cards', []);
   const [hl, setHl] = useState(-1);
   const index = useNameIndex();
-  const db = useStore((s) => s.priceDb);
+  const pricing = usePricing();
   const dq = useDebounced(q, 120);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -195,12 +193,13 @@ export default function SearchScreen() {
           ) : (
             <div className="results-grid">
               {results.cards.map((c) => {
-                const p = priceFor(snapFromCard(c), 'nonfoil', db);
+                const finish = finishesOf(c)[0];
+                const v = pricing.value(snapFromCard(c), finish);
                 return (
                   <button key={c.id} className="result" onClick={() => navigate(`card/${c.id}`)}>
                     <img className="card-img" src={cardImage(c, 'normal') ?? ''} alt={c.name} loading="lazy" />
                     <div className="nm ellipsis">{c.name}</div>
-                    <div className="pr">{formatUSD(p.market)}</div>
+                    <div className="pr">{pricing.fmtOf(v)}</div>
                   </button>
                 );
               })}

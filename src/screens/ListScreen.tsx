@@ -1,17 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
-import { IChart, IChevron, ICopy, IDownload, IEdit, IHand, IList, IMore, IPlus, ISearch, IShield, ITrash, IUpload } from '../components/icons';
+import { ICart, IChart, IChevron, ICopy, IDownload, IEdit, IHand, IList, IMore, IPlus, ISearch, IShield, ITrash, IUpload } from '../components/icons';
 import { ExportSheet, ImportSheet, ListEditSheet } from '../components/ListSheets';
+import { StorePrices } from '../components/StorePrices';
 import { FINISH_LABEL, VersionList } from '../components/VersionList';
 import { ColorPips, Empty, errorToast, Header, Loading, ManaCost, Sheet, Stepper, toast, Toggle } from '../components/ui';
+import { badgesFor, type BracketData, bracketForEntries, bracketImpact, deckCardBadges, impactText } from '../lib/bracket';
 import { commanderEligibility } from '../lib/commander';
 import { searchNames } from '../lib/fuzzy';
-import { listColor, useDebounced, useEntriesByList, useListTotals, useNameIndex, useOwnedIndex } from '../lib/hooks';
+import { listColor, useDebounced, useEntriesByList, useListTotals, useNameIndex, useOwnedIndex, usePricing } from '../lib/hooks';
 import { LANG_LABELS, parsePrice } from '../lib/normalize';
-import { formatPaid, formatUSD, priceFor } from '../lib/prices';
+import { formatPaid } from '../lib/prices';
+import { PRICE_SOURCES, type PriceSource, type Pricing } from '../lib/pricing';
 import { navigate, useRoute } from '../lib/router';
 import { cardImage, finishesOf, getCard, getNamed, getPrints, snapFromCard } from '../lib/scryfall';
 import { primaryType } from '../lib/stats';
 import { addCard, copyEntries, deleteEntries, deleteList, duplicateList, setQty, updateEntry, useStore } from '../lib/store';
+import { tcgMassEntryUrl } from '../lib/stores';
 import { BOARDS, type Board, type CardList, CONDITIONS, type Condition, type Entry, FORMATS, type ScryfallCard } from '../lib/types';
 import { AddToListSheet } from './CardScreen';
 import { DeckCheck, DeckStatsPanel, SampleHand } from './DeckPanels';
@@ -53,7 +57,8 @@ export default function ListScreen() {
   const listsReady = useStore((s) => s.listsReady);
   const entriesReady = useStore((s) => s.entriesReady);
   const byList = useEntriesByList();
-  const db = useStore((s) => s.priceDb);
+  const pricing = usePricing();
+  const bracketData = useStore((s) => s.bracketData);
   const owned = useOwnedIndex();
   const isAll = id === 'all';
   const list: CardList | undefined = isAll ? { id: 'all', name: 'All collection', type: 'binder', createdAt: 0, updatedAt: 0 } : lists.find((l) => l.id === id);
@@ -89,13 +94,20 @@ export default function ListScreen() {
     return out;
   }, [entries, owned, isDeck]);
   const missingIds = useMemo(() => new Set(missing.map((m) => m.id)), [missing]);
+  // live Commander bracket (updates as cards are added) + per-card badges for what pushes it up
+  const isCommanderDeck = isDeck && (list?.format ?? 'commander') === 'commander';
+  const bracket = useMemo(
+    () => (isCommanderDeck && list ? bracketForEntries(entries, bracketData, { ignored: list.ignored, target: list.targetBracket }) : null),
+    [isCommanderDeck, entries, bracketData, list?.ignored, list?.targetBracket], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const badges = useMemo(() => (bracket ? deckCardBadges(bracket) : null), [bracket]);
 
   const groups = useMemo(() => {
     const f = filter.trim().toLowerCase();
     let es = entries;
     if (f) es = es.filter((e) => e.name.toLowerCase().includes(f) || e.c.type.toLowerCase().includes(f) || e.set === f);
     if (missingOnly) es = es.filter((e) => missingIds.has(e.id));
-    const val = (e: Entry) => (priceFor(e.c, e.finish, db).market ?? 0) * (e.proxy ? 0 : 1);
+    const val = (e: Entry) => (pricing.value(e.c, e.finish) ?? 0) * (e.proxy ? 0 : 1);
     const sorted = [...es].sort((a, b) => {
       if (sortBy === 'price') return val(b) - val(a);
       if (sortBy === 'mv') return a.c.cmc - b.c.cmc || a.name.localeCompare(b.name);
@@ -110,7 +122,7 @@ export default function ListScreen() {
       else m.set(k, [e]);
     }
     return [...m.entries()].sort(([a], [b]) => groupOrder(a, b, groupBy));
-  }, [entries, filter, missingOnly, missingIds, sortBy, groupBy, isDeck, db]);
+  }, [entries, filter, missingOnly, missingIds, sortBy, groupBy, isDeck, pricing]);
 
   if (!listsReady || !entriesReady) {
     return (
@@ -169,13 +181,35 @@ export default function ListScreen() {
         <div style={{ position: 'relative' }}>
           <div className="row-between">
             <div>
-              <div className="small muted">Value (TCG Market)</div>
-              <div style={{ fontSize: 30, fontWeight: 750, letterSpacing: -0.5 }}>{formatUSD(totals.market)}</div>
+              <div className="small muted">Value ({pricing.label()})</div>
+              <div style={{ fontSize: 30, fontWeight: 750, letterSpacing: -0.5 }} data-testid="list-value">{pricing.fmtOf(totals.main)}</div>
             </div>
-            {isDeck ? <ColorPips colors={ci} size={20} /> : !isAll ? <span style={{ width: 14, height: 14, borderRadius: 4, background: listColor(list) }} /> : null}
+            {isDeck ? (
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
+                <ColorPips colors={ci} size={20} />
+                {bracket ? (
+                  <button
+                    className={`bracket-pill ${bracket.target && !bracket.target.ok ? 'over' : ''}`}
+                    onClick={() => setTab('check')}
+                    data-testid="bracket-pill"
+                    aria-label={`Bracket ${bracket.bracket} ${bracket.name} — open the Check tab`}
+                  >
+                    <span className="n">{bracketData ? bracket.bracket : '…'}</span>
+                    {bracketData ? bracket.name : 'Bracket'}
+                  </button>
+                ) : null}
+              </div>
+            ) : !isAll ? (
+              <span style={{ width: 14, height: 14, borderRadius: 4, background: listColor(list) }} />
+            ) : null}
           </div>
           <div className="row small muted" style={{ marginTop: 4, flexWrap: 'wrap', gap: 12 }}>
-            <span>TCG Low <b style={{ color: 'var(--text-1)' }}>{formatUSD(totals.low)}</b>{totals.lowFallbacks ? '*' : ''}</span>
+            {pricing.second ? (
+              <span>
+                {PRICE_SOURCES[pricing.second].label} <b style={{ color: 'var(--text-1)' }}>{pricing.fmtOf(totals.second, pricing.second)}</b>
+                {totals.secondFallbacks ? '*' : ''}
+              </span>
+            ) : null}
             <span>{totals.unique} unique</span>
             {formatPaid(totals.paid) ? <span>Paid {formatPaid(totals.paid)}</span> : null}
             {totals.proxies ? <span>{totals.proxies} proxies</span> : null}
@@ -258,16 +292,22 @@ export default function ListScreen() {
             <div key={g}>
               <div className="group-head">
                 <span>{g}</span>
-                <span className="n">{es.reduce((s, e) => s + e.qty, 0)} · {formatUSD(es.reduce((s, e) => s + (e.proxy ? 0 : (priceFor(e.c, e.finish, db).market ?? 0) * e.qty), 0))}</span>
+                <span className="n">{es.reduce((s, e) => s + e.qty, 0)} · {pricing.fmtOf(es.reduce((s, e) => s + (e.proxy ? 0 : (pricing.value(e.c, e.finish) ?? 0) * e.qty), 0))}</span>
               </div>
               <div className="list">
                 {es.map((e) => (
-                  <EntryRow key={e.id} e={e} missing={missingIds.has(e.id)} showList={isAll} onOpen={() => setSelected(e)} />
+                  <EntryRow key={e.id} e={e} missing={missingIds.has(e.id)} showList={isAll} pricing={pricing} badges={badges ? badgesFor(badges, e.name) : null} onOpen={() => setSelected(e)} />
                 ))}
               </div>
             </div>
           ))}
-          {totals.lowFallbacks ? <p className="tiny dim">* {totals.lowFallbacks} card(s) have no TCGplayer Low price; their Market price is used in the Low total.</p> : null}
+          {pricing.second && totals.secondFallbacks && !pricing.pending(pricing.second) ? (
+            <p className="tiny dim">
+              * {totals.secondFallbacks} card(s) have no {PRICE_SOURCES[pricing.second].label} price
+              {pricing.second.startsWith('tcg') ? '; another TCGplayer price is used in that total' : ' (counted as 0)'}.
+            </p>
+          ) : null}
+          {totals.mainMissing && !pricing.pending() ? <p className="tiny dim">{totals.mainMissing} card(s) have no {pricing.label()} price (counted as 0).</p> : null}
         </>
       ) : null}
 
@@ -280,6 +320,16 @@ export default function ListScreen() {
           <button className="list-row" onClick={() => { setMenu(false); setEditing(true); }}><IEdit className="chev" /> <span className="grow">Edit name{isDeck ? ', format & target bracket' : ''}</span></button>
           <button className="list-row" onClick={() => { setMenu(false); setImporting(true); }}><IUpload className="chev" /> <span className="grow">Import cards into this {list.type}</span></button>
           <button className="list-row" onClick={() => { setMenu(false); setExporting(true); }}><IDownload className="chev" /> <span className="grow">Export (ManaBox CSV / text)</span></button>
+          {isDeck && missing.length ? (
+            <a className="list-row" href={tcgMassEntryUrl(missing)} target="_blank" rel="noopener noreferrer" onClick={() => setMenu(false)}>
+              <ICart className="chev" /> <span className="grow">Buy {missing.reduce((n, e) => n + e.qty, 0)} missing cards on TCGplayer (cart)</span>
+            </a>
+          ) : null}
+          {list.type === 'list' && entries.length ? (
+            <a className="list-row" href={tcgMassEntryUrl(entries)} target="_blank" rel="noopener noreferrer" onClick={() => setMenu(false)}>
+              <ICart className="chev" /> <span className="grow">Buy this list on TCGplayer (cart)</span>
+            </a>
+          ) : null}
           <button className="list-row" onClick={async () => { setMenu(false); try { const nid = await duplicateList(list.id); toast('Duplicated'); navigate(`list/${nid}`); } catch (e) { errorToast(e); } }}><ICopy className="chev" /> <span className="grow">Duplicate</span></button>
           <button className="list-row" style={{ color: '#ff8a8a' }} onClick={() => { setMenu(false); void confirmDelete(); }}><ITrash className="chev" /> <span className="grow">Delete {list.type}</span></button>
         </div>
@@ -292,10 +342,31 @@ export default function ListScreen() {
   );
 }
 
-function EntryRow({ e, missing, showList, onOpen }: { e: Entry; missing: boolean; showList: boolean; onOpen: () => void }) {
-  const db = useStore((s) => s.priceDb);
+/** Price tags: compact for rows ("L $1.20", "M $1.45", "CK $1.99"), long for the card sheet ("LOW", "MKT"). */
+const SHORT_TAG: Record<PriceSource, string> = { tcg_low: 'L', tcg_market: 'M', tcg_mid: 'Mid', ck: 'CK', cm: 'CM' };
+const LONG_TAG: Record<PriceSource, string> = { tcg_low: 'LOW', tcg_market: 'MKT', tcg_mid: 'MID', ck: 'CK', cm: 'CM' };
+
+const BADGE_CLASS: Record<string, string> = { 'Fast mana': 'fm', GC: 'gc', MLD: 'mld', 'Extra turn': 'xturn', Combo: 'combo' };
+
+function EntryRow({
+  e,
+  missing,
+  showList,
+  pricing,
+  badges,
+  onOpen,
+}: {
+  e: Entry;
+  missing: boolean;
+  showList: boolean;
+  pricing: Pricing;
+  /** bracket badges in Commander decks (null elsewhere: plain Game Changer flag) */
+  badges: string[] | null;
+  onOpen: () => void;
+}) {
   const lists = useStore((s) => s.lists);
-  const p = priceFor(e.c, e.finish, db);
+  const main = pricing.value(e.c, e.finish);
+  const second = pricing.second ? pricing.value(e.c, e.finish, pricing.second) : null;
   const cond = CONDITIONS.find((c) => c.value === e.cond)?.short;
   return (
     <button className="entry-row" onClick={onOpen}>
@@ -312,14 +383,24 @@ function EntryRow({ e, missing, showList, onOpen }: { e: Entry; missing: boolean
           {cond && cond !== 'NM' ? <span>{cond}</span> : null}
           {e.lang !== 'en' ? <span>{e.lang.toUpperCase()}</span> : null}
           {e.proxy ? <span className="badge proxy">Proxy</span> : null}
-          {e.c.gc ? <span className="badge gc">GC</span> : null}
+          {badges
+            ? badges.map((b) => (
+                <span key={b} className={`badge ${BADGE_CLASS[b] ?? 'gc'}`}>
+                  {b}
+                </span>
+              ))
+            : e.c.gc
+              ? <span className="badge gc">GC</span>
+              : null}
           {missing ? <span className="badge missing">Missing</span> : null}
           {showList ? <span className="dim">{lists.find((l) => l.id === e.l)?.name}</span> : null}
         </div>
       </div>
       <div className="price small">
-        <div>{formatUSD(p.market != null ? p.market * e.qty : null)}</div>
-        <div className="tiny" style={{ color: 'var(--low)', fontWeight: 600 }}>{p.low != null ? `L ${formatUSD(p.low * e.qty)}` : ''}</div>
+        <div>{pricing.fmtOf(main != null ? main * e.qty : null)}</div>
+        <div className="tiny" style={{ color: 'var(--low)', fontWeight: 600 }}>
+          {pricing.second && second != null ? `${SHORT_TAG[pricing.second]} ${pricing.fmt(second * e.qty)}` : ''}
+        </div>
       </div>
     </button>
   );
@@ -331,6 +412,7 @@ function QuickAdd({ list }: { list: CardList }) {
   const [pick, setPick] = useState<string | null>(null); // name whose versions are being chosen
   const index = useNameIndex();
   const entries = useStore((s) => s.entries);
+  const bracketData = useStore((s) => s.bracketData);
   const dq = useDebounced(q, 100);
   const suggestions = index && dq.trim() ? searchNames(index, dq, 10) : [];
   // one tap: the default printing (fast path for deck building)
@@ -342,8 +424,9 @@ function QuickAdd({ list }: { list: CardList }) {
       const hasCommander = entries.some((e) => e.l === list.id && e.board === 'commander');
       const board: Board = isDeck && list.format === 'commander' && !hasCommander && commanderEligibility(card).ok ? 'commander' : 'main';
       const fs = finishesOf(card);
+      const impact = isCommanderList(list) ? deckImpact(entries, list, card.name, bracketData) : '';
       await addCard(list.id, card, { board, finish: fs.includes('nonfoil') ? 'nonfoil' : fs[0] });
-      toast(`Added ${card.name}${board === 'commander' ? ' as commander' : ''}`);
+      toast(`Added ${card.name}${board === 'commander' ? ' as commander' : ''}${impact ? ` — ${impact}` : ''}`, impact ? { duration: 6000 } : {});
       setQ('');
     } catch (e) {
       errorToast(e);
@@ -361,7 +444,8 @@ function QuickAdd({ list }: { list: CardList }) {
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && suggestions[0]) void add(suggestions[0]);
+            // return opens the versions of the best match (the + on a suggestion is the one-tap add)
+            if (e.key === 'Enter' && suggestions[0]) setPick(suggestions[0]);
           }}
           aria-label="Add card by name"
           autoCorrect="off"
@@ -402,11 +486,19 @@ function QuickAdd({ list }: { list: CardList }) {
   );
 }
 
+const isCommanderList = (l: CardList) => l.type === 'deck' && (l.format ?? 'commander') === 'commander';
+/** What adding `name` does to this Commander deck's bracket, as one line ('' when nothing). */
+function deckImpact(entries: Entry[], list: CardList, name: string, data: BracketData | null): string {
+  return impactText(bracketImpact(entries.filter((e) => e.l === list.id), name, data, { ignored: list.ignored, target: list.targetBracket }));
+}
+
 /**
  * "Choose version" sheet for Add card by name: every printing with TCGplayer LOW / MID / MARKET (same list as the
  * card page); + opens the add sheet aimed at the current list. Cancelling the add sheet returns here.
  */
 function VersionPickerSheet({ name, list, onClose, onAdded }: { name: string | null; list: CardList; onClose: () => void; onAdded: () => void }) {
+  const entries = useStore((s) => s.entries);
+  const bracketData = useStore((s) => s.bracketData);
   const [card, setCard] = useState<ScryfallCard | null>(null);
   const [prints, setPrints] = useState<ScryfallCard[] | null>(null);
   const [addFor, setAddFor] = useState<ScryfallCard | null>(null);
@@ -436,6 +528,8 @@ function VersionPickerSheet({ name, list, onClose, onAdded }: { name: string | n
   }, [name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!name) return null;
+  // warn before adding a card that changes a Commander deck's bracket
+  const impact = card && isCommanderList(list) ? deckImpact(entries, list, card.name, bracketData) : '';
   return (
     <>
       <Sheet open onClose={onClose} title={card?.name ?? name}>
@@ -443,6 +537,11 @@ function VersionPickerSheet({ name, list, onClose, onAdded }: { name: string | n
           Choose the version to add to <b style={{ color: 'var(--text-1)' }}>{list.name}</b>
           {prints ? ` · ${prints.length} version${prints.length === 1 ? '' : 's'}` : ''}
         </div>
+        {impact ? (
+          <div className="impact" role="note" data-testid="bracket-impact">
+            ⚠ {impact}
+          </div>
+        ) : null}
         <VersionList prints={prints} onAdd={setAddFor} />
       </Sheet>
       <AddToListSheet card={addFor} defaultListId={list.id} onClose={() => setAddFor(null)} onAdded={onAdded} />
@@ -452,7 +551,7 @@ function VersionPickerSheet({ name, list, onClose, onAdded }: { name: string | n
 
 function EntrySheet({ entry, onClose }: { entry: Entry | null; onClose: () => void }) {
   const lists = useStore((s) => s.lists);
-  const db = useStore((s) => s.priceDb);
+  const pricing = usePricing();
   const [card, setCard] = useState<ScryfallCard | null>(null);
   const [prints, setPrints] = useState<ScryfallCard[] | null>(null);
   const [showVersions, setShowVersions] = useState(false);
@@ -476,7 +575,6 @@ function EntrySheet({ entry, onClose }: { entry: Entry | null; onClose: () => vo
   if (!entry) return null;
   const list = lists.find((l) => l.id === entry.l);
   const isDeck = list?.type === 'deck';
-  const p = priceFor(entry.c, entry.finish, db);
   const run = async (fn: () => Promise<unknown>, msg?: string) => {
     try {
       await fn();
@@ -496,7 +594,12 @@ function EntrySheet({ entry, onClose }: { entry: Entry | null; onClose: () => vo
         <div className="grow stack" style={{ gap: 8 }}>
           <div className="small muted">{entry.setName} · #{entry.cn}</div>
           <div className="small">
-            <span style={{ color: 'var(--low)', fontWeight: 700 }}>LOW</span> {formatUSD(p.low)} · <span style={{ color: 'var(--market)', fontWeight: 700 }}>MKT</span> {formatUSD(p.market)}
+            {pricing.second ? (
+              <>
+                <span style={{ color: 'var(--low)', fontWeight: 700 }}>{LONG_TAG[pricing.second]}</span> {pricing.fmtOf(pricing.value(entry.c, entry.finish, pricing.second), pricing.second)} ·{' '}
+              </>
+            ) : null}
+            <span style={{ color: 'var(--market)', fontWeight: 700 }}>{LONG_TAG[pricing.main]}</span> {pricing.fmtOf(pricing.value(entry.c, entry.finish))}
           </div>
           <Stepper value={entry.qty} min={0} onChange={(v) => run(() => setQty(entry, v), v === 0 ? 'Removed' : undefined).then(() => v === 0 && onClose())} />
           <button className="btn sm" onClick={() => setShowVersions((v) => !v)}>{showVersions ? 'Hide versions' : 'Change version'}</button>
@@ -509,7 +612,8 @@ function EntrySheet({ entry, onClose }: { entry: Entry | null; onClose: () => vo
           {prints?.map((pr) => {
             const snap = snapFromCard(pr);
             const fin = finishesOf(pr).includes(entry.finish) ? entry.finish : finishesOf(pr)[0];
-            const pp = priceFor(snap, fin, db);
+            const main = pricing.value(snap, fin);
+            const second = pricing.second ? pricing.value(snap, fin, pricing.second) : null;
             return (
               <button key={pr.id} className="list-row" style={{ minHeight: 48, borderRadius: 8, boxShadow: pr.id === entry.sid ? 'inset 0 0 0 1.5px var(--accent)' : undefined }} onClick={() => run(() => updateEntry(entry, { finish: fin }, pr), 'Version changed').then(onClose)}>
                 <img className="thumb" src={cardImage(pr, 'small') ?? ''} alt="" loading="lazy" />
@@ -518,12 +622,19 @@ function EntrySheet({ entry, onClose }: { entry: Entry | null; onClose: () => vo
                   <div className="tiny muted">{pr.set.toUpperCase()} #{pr.collector_number} · {pr.released_at?.slice(0, 4)}</div>
                 </div>
                 <div className="tiny tnum" style={{ textAlign: 'right' }}>
-                  <div style={{ color: 'var(--low)' }}>L {formatUSD(pp.low)}</div>
-                  <div style={{ color: 'var(--market)' }}>M {formatUSD(pp.market)}</div>
+                  {pricing.second ? <div style={{ color: 'var(--low)' }}>{SHORT_TAG[pricing.second]} {pricing.fmtOf(second, pricing.second)}</div> : null}
+                  <div style={{ color: 'var(--market)' }}>{SHORT_TAG[pricing.main]} {pricing.fmtOf(main)}</div>
                 </div>
               </button>
             );
           })}
+        </div>
+      ) : null}
+
+      {card ? (
+        <div className="panel" style={{ marginTop: 12 }}>
+          <h3 style={{ marginBottom: 4 }}>Prices &amp; where to buy</h3>
+          <StorePrices card={card} finish={entry.finish} />
         </div>
       ) : null}
 

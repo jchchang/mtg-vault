@@ -4,8 +4,96 @@ import { ExportSheet } from '../components/ListSheets';
 import { errorToast, toast } from '../components/ui';
 import { LANG_LABELS } from '../lib/normalize';
 import { navigate } from '../lib/router';
+import { CURRENCIES, type Currency, PRICE_SOURCE_ORDER, PRICE_SOURCES, type PriceSource } from '../lib/pricing';
 import { deleteAllData, logOut, saveSettings, useStore } from '../lib/store';
 import { CONDITIONS, type Condition } from '../lib/types';
+
+/** Reference price settings, like ManaBox. Works signed out too (kept on this device); synced when signed in. */
+function PriceSettings() {
+  const settings = useStore((s) => s.settings);
+  const meta = useStore((s) => s.meta);
+  const signedIn = useStore((s) => !!s.user);
+  const saving = useStore((s) => s.settingsSaving > 0);
+  const [touched, setTouched] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const fx = meta?.fx;
+  const save = (patch: Parameters<typeof saveSettings>[0]) => {
+    setTouched(true);
+    setFailed(false);
+    saveSettings(patch).catch((e: unknown) => {
+      setFailed(true);
+      errorToast(e);
+    });
+  };
+  return (
+    <>
+      <div className="section-title"><span>Prices</span></div>
+      <div className="panel stack" data-testid="price-settings">
+        <div className="field">
+          <span>Main price (totals, card rows, sorting)</span>
+          <div className="chips" style={{ flexWrap: 'wrap' }}>
+            {PRICE_SOURCE_ORDER.map((s) => (
+              <button key={s} className={`chip ${settings.mainPrice === s ? 'active' : ''}`} aria-pressed={settings.mainPrice === s} onClick={() => save({ mainPrice: s })}>
+                {PRICE_SOURCES[s].label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="field">
+          <span>Second price (shown smaller)</span>
+          <div className="chips" style={{ flexWrap: 'wrap' }}>
+            {([...PRICE_SOURCE_ORDER, 'none'] as (PriceSource | 'none')[]).map((s) => (
+              <button key={s} className={`chip ${settings.secondPrice === s ? 'active' : ''}`} aria-pressed={settings.secondPrice === s} onClick={() => save({ secondPrice: s })}>
+                {s === 'none' ? 'None' : PRICE_SOURCES[s].label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="field">
+          <span>Currency</span>
+          <div className="chips">
+            {(Object.keys(CURRENCIES) as Currency[]).map((c) => (
+              <button key={c} className={`chip ${settings.currency === c ? 'active' : ''}`} aria-pressed={settings.currency === c} onClick={() => save({ currency: c })}>
+                {CURRENCIES[c]}
+              </button>
+            ))}
+          </div>
+          {fx?.rates?.TWD ? (
+            <span className="tiny dim" style={{ marginTop: 4 }}>
+              1 US$ = NT${fx.rates.TWD.toFixed(2)}
+              {fx.rates.EUR ? ` = €${fx.rates.EUR.toFixed(3)}` : ''} · {fx.date} ·{' '}
+              {fx.source === 'ExchangeRate-API' ? (
+                <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">Rates By Exchange Rate API</a>
+              ) : (
+                <a href={fx.sourceUrl ?? '#'} target="_blank" rel="noreferrer">{fx.source}</a>
+              )}
+            </span>
+          ) : null}
+        </div>
+        {touched ? (
+          <div
+            className="tiny"
+            role="status"
+            data-testid="settings-sync"
+            style={{ color: !signedIn ? 'var(--text-3)' : failed ? 'var(--critical)' : saving ? 'var(--warning)' : 'var(--good)' }}
+          >
+            {!signedIn
+              ? 'Saved on this device. Sign in to use these settings on your other devices.'
+              : failed
+                ? 'Couldn’t save to your account — this device keeps the setting.'
+                : saving
+                  ? 'Saving to your account… keep the app open for a moment.'
+                  : '✓ Saved to your account — your other devices update automatically.'}
+          </div>
+        ) : null}
+        <p className="tiny dim" style={{ margin: 0 }}>
+          Every card also has buttons that open it on TCGplayer, Card Kingdom, Cardmarket, MTGGoldfish and Dragon Shield (add to cart there).
+          MTGGoldfish and Dragon Shield don't allow copying their prices, so their prices are shown on their own sites.
+        </p>
+      </div>
+    </>
+  );
+}
 
 export default function ProfileScreen() {
   const user = useStore((s) => s.user);
@@ -15,7 +103,7 @@ export default function ProfileScreen() {
   const bracket = useStore((s) => s.bracketData);
   const lists = useStore((s) => s.lists);
   const entries = useStore((s) => s.entries);
-  const pending = useStore((s) => s.pendingWrites);
+  const pending = useStore((s) => s.pendingWrites || s.settingsSaving > 0);
   const fromCache = useStore((s) => s.fromCache);
   const syncError = useStore((s) => s.syncError);
   const [exporting, setExporting] = useState(false);
@@ -74,10 +162,13 @@ export default function ProfileScreen() {
         </>
       ) : null}
 
+      <PriceSettings />
+
       <div className="section-title"><span>Data</span></div>
       <div className="panel">
         <div className="kv"><span>TCGplayer prices</span><span>{db?.asOf ? new Date(db.asOf).toLocaleString() : meta?.prices.updated ? new Date(meta.prices.updated).toLocaleString() : 'loading…'}</span></div>
         <div className="kv"><span>Priced products</span><span>{meta ? (meta.prices.count.normal + meta.prices.count.foil).toLocaleString() : '—'}</span></div>
+        <div className="kv"><span>Card Kingdom · Cardmarket</span><span>{meta?.stores ? `${meta.stores.ck.count.toLocaleString()} · ${meta.stores.cm.count.toLocaleString()}` : '—'}</span></div>
         <div className="kv"><span>Bracket data</span><span>{bracket ? new Date(bracket.updated).toLocaleDateString() : '—'}</span></div>
         <div className="kv"><span>Game Changers · combos</span><span>{bracket ? `${bracket.gameChangers.length} · ${bracket.combos.length.toLocaleString()}` : '—'}</span></div>
         <div className="kv"><span>Your lists · entries</span><span>{lists.length} · {entries.length}</span></div>
@@ -85,8 +176,9 @@ export default function ProfileScreen() {
 
       <div className="section-title"><span>About</span></div>
       <div className="panel small muted stack" style={{ gap: 8 }}>
-        <div>Card data and images: <a href="https://scryfall.com" target="_blank" rel="noreferrer">Scryfall</a>. Prices: TCGplayer (via <a href="https://tcgcsv.com" target="_blank" rel="noreferrer">TCGCSV</a>), refreshed daily. Combos: <a href="https://commanderspellbook.com" target="_blank" rel="noreferrer">Commander Spellbook</a>.</div>
+        <div>Card data and images: <a href="https://scryfall.com" target="_blank" rel="noreferrer">Scryfall</a>. Prices, refreshed daily: TCGplayer (via <a href="https://tcgcsv.com" target="_blank" rel="noreferrer">TCGCSV</a>), <a href="https://www.cardkingdom.com" target="_blank" rel="noreferrer">Card Kingdom</a> (public price list) and Cardmarket (via Scryfall). Combos: <a href="https://commanderspellbook.com" target="_blank" rel="noreferrer">Commander Spellbook</a>.</div>
         <div>Commander rules per the Comprehensive Rules (Nov 6, 2026) and the Commander Brackets update of Dec 14, 2026.</div>
+        <div data-testid="app-version">Version {__APP_VERSION__} · built {new Date(__BUILD_TIME__).toLocaleString()}</div>
         <div>MTG Vault is unofficial Fan Content permitted under the Wizards of the Coast Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</div>
       </div>
 

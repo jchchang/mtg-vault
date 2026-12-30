@@ -21,9 +21,11 @@ import {
 } from 'firebase/firestore';
 import { useSyncExternalStore } from 'react';
 import type { BracketData } from './bracket';
-import { type DataMeta, loadBracketData, loadMeta, loadPriceDB } from './data';
+import { type DataMeta, loadBracketData, loadMeta, loadPriceDB, loadStoreDB } from './data';
 import { auth, db } from './firebase';
 import type { PriceDB } from './prices';
+import { CURRENCIES, type Currency, PRICE_SOURCE_ORDER, type PriceSource } from './pricing';
+import type { StoreDB } from './stores';
 import { snapFromCard } from './scryfall';
 import type { Board, CardList, Condition, Entry, Finish, ListType, ScryfallCard } from './types';
 
@@ -31,6 +33,12 @@ export interface Settings {
   defaultCondition: Condition;
   defaultLang: string;
   totalsBy: 'market' | 'low';
+  /** reference price shown big everywhere (totals, card rows, sort by price) */
+  mainPrice: PriceSource;
+  /** smaller price shown under it */
+  secondPrice: PriceSource | 'none';
+  /** display currency (converted with the daily exchange rates in meta.json) */
+  currency: Currency;
 }
 
 export interface AppUser {
@@ -49,15 +57,50 @@ export interface AppState {
   pendingWrites: boolean;
   fromCache: boolean;
   priceDb: PriceDB | null;
+  /** Card Kingdom + Cardmarket prices; loaded only when a setting or screen needs them */
+  storeDb: StoreDB | null;
   bracketData: BracketData | null;
   meta: DataMeta | null;
   dataLoading: boolean;
   history: Record<string, { m: number; l: number; c: number }>;
   settings: Settings;
+  /** settings writes the server has not confirmed yet (Firestore keeps them on this device until it does) */
+  settingsSaving: number;
   syncError: string | null;
 }
 
-const DEFAULT_SETTINGS: Settings = { defaultCondition: 'near_mint', defaultLang: 'en', totalsBy: 'market' };
+const DEFAULT_SETTINGS: Settings = {
+  defaultCondition: 'near_mint',
+  defaultLang: 'en',
+  totalsBy: 'market',
+  mainPrice: 'tcg_market',
+  secondPrice: 'tcg_low',
+  currency: 'USD',
+};
+
+// Settings are synced in the user doc; this device keeps a copy so signed-out use and the first paint match them.
+const LOCAL_SETTINGS = 'mtgvault:settings';
+function localSettings(): Partial<Settings> {
+  try {
+    return JSON.parse(localStorage.getItem(LOCAL_SETTINGS) || '{}') as Partial<Settings>;
+  } catch {
+    return {};
+  }
+}
+function withDefaults(s: Partial<Settings> | undefined): Settings {
+  const v = { ...DEFAULT_SETTINGS, ...(s ?? {}) };
+  if (!PRICE_SOURCE_ORDER.includes(v.mainPrice)) v.mainPrice = DEFAULT_SETTINGS.mainPrice;
+  if (v.secondPrice !== 'none' && !PRICE_SOURCE_ORDER.includes(v.secondPrice)) v.secondPrice = DEFAULT_SETTINGS.secondPrice;
+  if (!(v.currency in CURRENCIES)) v.currency = DEFAULT_SETTINGS.currency;
+  return v;
+}
+function rememberSettings(s: Settings) {
+  try {
+    localStorage.setItem(LOCAL_SETTINGS, JSON.stringify(s));
+  } catch {
+    // private mode / storage full: settings still apply for this session
+  }
+}
 
 let state: AppState = {
   authReady: false,
@@ -69,11 +112,13 @@ let state: AppState = {
   pendingWrites: false,
   fromCache: false,
   priceDb: null,
+  storeDb: null,
   bracketData: null,
   meta: null,
   dataLoading: true,
   history: {},
-  settings: DEFAULT_SETTINGS,
+  settings: withDefaults(localSettings()),
+  settingsSaving: 0,
   syncError: null,
 };
 const listeners = new Set<() => void>();
@@ -109,9 +154,24 @@ export function startDataLoad() {
   })();
 }
 
+let storeLoad: Promise<void> | null = null;
+/** Loads Card Kingdom + Cardmarket prices (≈0.6 MB, cached on the device) the first time something needs them. */
+export function ensureStoreDb() {
+  if (state.storeDb || storeLoad) return;
+  storeLoad = (async () => {
+    const storeDb = await loadStoreDB(state.meta ?? (await loadMeta()));
+    if (storeDb) set({ storeDb });
+  })()
+    .catch(() => undefined)
+    .finally(() => {
+      if (!state.storeDb) storeLoad = null; // allow a retry later (e.g. back online)
+    });
+}
+
 // ---------------- auth + sync ----------------
 
 let unsubs: Unsubscribe[] = [];
+let settingsGen = 0; // bumps on sign-in/out so a write from the previous account can't change the counter
 function detach() {
   unsubs.forEach((u) => u());
   unsubs = [];
@@ -133,8 +193,9 @@ export function startAuth() {
   authStarted = true;
   onAuthStateChanged(auth, (u) => {
     detach();
+    settingsGen++;
     if (!u) {
-      set({ authReady: true, user: null, lists: [], entries: [], listsReady: false, entriesReady: false, history: {}, settings: DEFAULT_SETTINGS });
+      set({ authReady: true, user: null, lists: [], entries: [], listsReady: false, entriesReady: false, history: {}, settings: withDefaults(localSettings()), settingsSaving: 0 });
       return;
     }
     set({ authReady: true, user: { uid: u.uid, email: u.email, name: u.displayName }, syncError: null });
@@ -159,7 +220,16 @@ export function startAuth() {
         onErr,
       ),
       onSnapshot(doc(db, 'users', u.uid, 'meta', 'history'), (snap) => set({ history: (snap.data()?.days as AppState['history']) ?? {} }), onErr),
-      onSnapshot(userDoc(), (snap) => set({ settings: { ...DEFAULT_SETTINGS, ...(snap.data()?.settings ?? {}) } }), onErr),
+      onSnapshot(
+        userDoc(),
+        (snap) => {
+          // a brand-new or just-wiped account has no settings yet: keep what this device already uses
+          const settings = withDefaults(snap.data()?.settings ?? state.settings);
+          rememberSettings(settings);
+          set({ settings });
+        },
+        onErr,
+      ),
     );
   });
 }
@@ -167,7 +237,7 @@ export function startAuth() {
 export async function signUp(email: string, password: string, name?: string) {
   const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
   if (name?.trim()) await updateProfile(cred.user, { displayName: name.trim() });
-  await setDoc(doc(db, 'users', cred.user.uid), { createdAt: Date.now(), settings: DEFAULT_SETTINGS }, { merge: true });
+  await setDoc(doc(db, 'users', cred.user.uid), { createdAt: Date.now(), settings: state.settings }, { merge: true });
   // Starter structure similar to ManaBox: one binder and one wishlist.
   const now = Date.now();
   const batch = writeBatch(db);
@@ -180,8 +250,23 @@ export const signIn = (email: string, password: string) => signInWithEmailAndPas
 export const resetPassword = (email: string) => sendPasswordResetEmail(auth, email.trim());
 export const logOut = () => signOut(auth);
 
+/**
+ * Applies immediately on this device; synced to the account (all devices) when signed in.
+ * Resolves when the server has the change: Firestore keeps an unconfirmed write on this device and resends it
+ * when the app is next open and online, so other devices only see it after that (shown as "Saving…" in Profile).
+ */
 export async function saveSettings(patch: Partial<Settings>) {
-  await setDoc(userDoc(), { settings: { ...state.settings, ...patch } }, { merge: true });
+  const settings = withDefaults({ ...state.settings, ...patch });
+  set({ settings });
+  rememberSettings(settings);
+  if (!state.user) return;
+  const gen = settingsGen;
+  set({ settingsSaving: state.settingsSaving + 1 });
+  try {
+    await setDoc(userDoc(), { settings }, { merge: true });
+  } finally {
+    if (gen === settingsGen) set({ settingsSaving: Math.max(0, state.settingsSaving - 1) });
+  }
 }
 
 // ---------------- lists ----------------

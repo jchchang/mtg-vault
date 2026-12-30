@@ -166,3 +166,80 @@ export function estimateBracket(
     target,
   };
 }
+
+// ---------------- live bracket while building (name-based, no Scryfall fetch) ----------------
+
+type DeckLine = { name: string; qty: number; board: string };
+
+/** Minimal card for estimateBracket from a deck entry: Game Changers come from the daily list (bracket.json). */
+export function entryCard(name: string): ScryfallCard {
+  const faces = name.includes(' // ') ? name.split(' // ').map((n) => ({ name: n })) : undefined;
+  return { name, card_faces: faces } as unknown as ScryfallCard;
+}
+
+/** Bracket of a deck from its entries (commander + main board), e.g. for the deck header and the Decks list. */
+export function bracketForEntries(entries: DeckLine[], data: BracketData | null, opts: { ignored?: Iterable<string>; target?: number | null } = {}): BracketResult {
+  return estimateBracket(
+    entries.filter((e) => e.board === 'main' || e.board === 'commander').map((e) => ({ card: entryCard(e.name), qty: e.qty })),
+    data,
+    opts,
+  );
+}
+
+const keysOf = (name: string) => [...new Set([nameKey(name), nameKey(name.split(' // ')[0])])];
+const sameCard = (a: string, b: string) => keysOf(a).some((k) => keysOf(b).includes(k));
+
+/** Why a card matters for brackets, in the context of a deck result (empty when it doesn't). */
+export function cardBracketFlags(cardName: string, result: BracketResult): string[] {
+  const flags: string[] = [];
+  const gc = result.gameChangers.find((g) => sameCard(g.name, cardName));
+  if (gc) flags.push(gc.category ? `Game Changer (${GC_CATEGORY_LABEL[gc.category] ?? gc.category})` : 'Game Changer');
+  if (result.mld.some((m) => !m.ignored && sameCard(m.name, cardName))) flags.push('Mass land denial');
+  if (result.extraTurns.some((m) => !m.ignored && sameCard(m.name, cardName))) flags.push('Extra turn');
+  const partners = result.combos
+    .filter((c) => !c.ignored && c.cards.some((n) => sameCard(n, cardName)))
+    .map((c) => c.cards.find((n) => !sameCard(n, cardName)) ?? c.cards[0]);
+  if (partners.length) flags.push(`Two-card combo with ${[...new Set(partners)].slice(0, 2).join(', ')}${partners.length > 2 ? '…' : ''}`);
+  return flags;
+}
+
+export interface BracketImpact {
+  before: number;
+  after: number;
+  flags: string[];
+  target: number | null;
+}
+
+/** What adding one copy of `cardName` does to the deck's bracket. */
+export function bracketImpact(deck: DeckLine[], cardName: string, data: BracketData | null, opts: { ignored?: string[]; target?: number | null } = {}): BracketImpact {
+  const before = bracketForEntries(deck, data, opts);
+  const inDeck = deck.some((e) => (e.board === 'main' || e.board === 'commander') && sameCard(e.name, cardName));
+  const after = inDeck ? before : bracketForEntries([...deck, { name: cardName, qty: 1, board: 'main' }], data, opts);
+  return { before: before.bracket, after: after.bracket, flags: cardBracketFlags(cardName, after), target: opts.target ?? null };
+}
+
+/** "Game Changer (Permanent Fast Mana) → Bracket 4 High-Power (was 2)"; '' for cards that don't affect brackets. */
+export function impactText(i: BracketImpact): string {
+  if (!i.flags.length) return '';
+  const where = i.after > i.before ? `Bracket ${i.after} ${BRACKETS[i.after].name} (was ${i.before})` : `stays Bracket ${i.after} ${BRACKETS[i.after].name}`;
+  const over = i.target && i.after > i.target ? ` — above your target Bracket ${i.target}` : '';
+  return `${i.flags.join(' · ')} → ${where}${over}`;
+}
+
+/** Short badges per card for deck rows: name key → ['Fast mana' | 'GC' | 'MLD' | 'Extra turn' | 'Combo']. */
+export function deckCardBadges(result: BracketResult): Map<string, string[]> {
+  const m = new Map<string, string[]>();
+  const add = (name: string, badge: string) => {
+    for (const k of keysOf(name)) {
+      const arr = m.get(k) ?? [];
+      if (!arr.includes(badge)) arr.push(badge);
+      m.set(k, arr);
+    }
+  };
+  for (const g of result.gameChangers) add(g.name, g.category === 'fastmana' ? 'Fast mana' : 'GC');
+  for (const x of result.mld) if (!x.ignored) add(x.name, 'MLD');
+  for (const x of result.extraTurns) if (!x.ignored) add(x.name, 'Extra turn');
+  for (const c of result.combos) if (!c.ignored) c.cards.forEach((n) => add(n, 'Combo'));
+  return m;
+}
+export const badgesFor = (badges: Map<string, string[]>, name: string) => badges.get(nameKey(name)) ?? badges.get(nameKey(name.split(' // ')[0])) ?? [];

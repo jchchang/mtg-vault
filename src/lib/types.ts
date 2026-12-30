@@ -5,6 +5,8 @@ export type ListType = 'binder' | 'list' | 'deck';
 /** ManaBox condition values (exported/imported verbatim). */
 export type Condition = 'mint' | 'near_mint' | 'excellent' | 'good' | 'light_played' | 'played' | 'poor';
 
+export const FINISH_LABEL: Record<Finish, string> = { nonfoil: 'Normal', foil: 'Foil', etched: 'Etched' };
+
 export const CONDITIONS: { value: Condition; label: string; short: string }[] = [
   { value: 'mint', label: 'Mint', short: 'M' },
   { value: 'near_mint', label: 'Near Mint', short: 'NM' },
@@ -147,6 +149,7 @@ export interface ScryfallCard {
   prices?: Record<string, string | null>;
   tcgplayer_id?: number;
   tcgplayer_etched_id?: number;
+  cardmarket_id?: number;
   image_uris?: Record<string, string>;
   card_faces?: ScryfallFace[];
   rulings_uri?: string;

@@ -2,8 +2,9 @@ import { useMemo, useState } from 'react';
 import { ICards, IHeart, IPlus, ISearch, IUpload } from '../components/icons';
 import { ImportSheet, ListEditSheet } from '../components/ListSheets';
 import { ColorPips, Empty, Loading } from '../components/ui';
-import { useEntriesByList } from '../lib/hooks';
-import { computeTotals, formatUSD } from '../lib/prices';
+import { bracketForEntries } from '../lib/bracket';
+import { useEntriesByList, usePricing } from '../lib/hooks';
+import { totalsFor } from '../lib/pricing';
 import { navigate } from '../lib/router';
 import { useStore } from '../lib/store';
 import { FORMATS } from '../lib/types';
@@ -13,7 +14,8 @@ export default function DecksScreen() {
   const user = useStore((s) => s.user);
   const lists = useStore((s) => s.lists);
   const ready = useStore((s) => s.listsReady && s.entriesReady);
-  const db = useStore((s) => s.priceDb);
+  const pricing = usePricing();
+  const bracketData = useStore((s) => s.bracketData);
   const byList = useEntriesByList();
   const [q, setQ] = useState('');
   const [creating, setCreating] = useState(false);
@@ -52,16 +54,30 @@ export default function DecksScreen() {
           const cmd = es.filter((e) => e.board === 'commander');
           const art = cmd[0]?.c.art ?? [...es].sort((a, b) => (b.c.usd ?? 0) - (a.c.usd ?? 0))[0]?.c.art;
           const ci = [...new Set((cmd.length ? cmd : es).flatMap((e) => e.c.ci))];
-          const t = computeTotals(es, db, { boards: ['main', 'commander'] });
+          const t = totalsFor(es, pricing, { boards: ['main', 'commander'] });
+          // estimated bracket (live, from the deck's cards) next to the target the user set
+          const b = (d.format ?? 'commander') === 'commander' && es.length && bracketData ? bracketForEntries(es, bracketData, { ignored: d.ignored, target: d.targetBracket }) : null;
+          const over = !!(b && d.targetBracket && b.bracket > d.targetBracket);
           return (
-            <button key={d.id} className="deck-tile" onClick={() => navigate(`list/${d.id}`)} aria-label={`${d.name}, ${t.cards} cards`}>
+            <button key={d.id} className="deck-tile" onClick={() => navigate(`list/${d.id}`)} aria-label={`${d.name}, ${t.cards} cards${b ? `, Bracket ${b.bracket}` : ''}`}>
               {art ? <img src={art} alt="" loading="lazy" /> : null}
               <div className="top">
                 <div className="nm">{d.name}</div>
-                <div className="fmt">{FORMATS.find((f) => f.value === d.format)?.label ?? 'Deck'}{d.targetBracket ? ` · B${d.targetBracket}` : ''}</div>
+                <div className="fmt">
+                  {FORMATS.find((f) => f.value === d.format)?.label ?? 'Deck'}
+                  {b ? (
+                    <span className={`bracket-pill ${over ? 'over' : ''}`} style={{ marginLeft: 6, padding: '1px 7px', fontSize: 11.5 }} title={over ? `Above your target Bracket ${d.targetBracket}` : undefined}>
+                      <span className="n" style={{ width: 16, height: 16, fontSize: 11 }}>{b.bracket}</span>
+                      {b.name}
+                      {d.targetBracket ? ` · target ${d.targetBracket}` : ''}
+                    </span>
+                  ) : d.targetBracket ? (
+                    ` · B${d.targetBracket}`
+                  ) : null}
+                </div>
               </div>
               <div className="bottom">
-                <span className="small" style={{ textShadow: '0 1px 3px #000' }}>{t.cards} · {formatUSD(t.market, { compact: true })}</span>
+                <span className="small" style={{ textShadow: '0 1px 3px #000' }}>{t.cards} · {pricing.fmtOf(t.main, pricing.main, { compact: true })}</span>
                 {es.length ? <ColorPips colors={ci} size={15} /> : null}
               </div>
             </button>

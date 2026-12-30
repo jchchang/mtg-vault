@@ -34,3 +34,4 @@ export const ICloud = (p: P) => (<svg {...base(p)}><path d="M7 18h10a4 4 0 0 0 .
 export const IStar = (p: P) => (<svg {...base(p)}><path d="m12 3 2.7 5.6 6.1.8-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1-4.4-4.3 6.1-.8z" /></svg>);
 export const IFilter = (p: P) => (<svg {...base(p)}><path d="M3 5h18l-7 8v6l-4 2v-8z" /></svg>);
 export const IHeart = (p: P) => (<svg {...base(p)}><path d="M12 20s-7-4.4-9.2-8.6C1.2 8.2 3 5 6.2 5c2 0 3.2 1.1 3.8 2.1.6-1 1.8-2.1 3.8-2.1C17 5 18.8 8.2 17.2 11.4 15 15.6 12 20 12 20z" transform="translate(2 0)" /></svg>);
+export const ICart = (p: P) => (<svg {...base(p)}><circle cx="9" cy="20" r="1.4" /><circle cx="18" cy="20" r="1.4" /><path d="M2.5 3.5h2.6l2.3 11.2a1.6 1.6 0 0 0 1.6 1.3h8.6a1.6 1.6 0 0 0 1.6-1.2l1.6-6.8H6.3" /></svg>);

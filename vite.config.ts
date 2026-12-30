@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -5,12 +6,29 @@ import { VitePWA } from 'vite-plugin-pwa';
 // Served from https://<user>.github.io/mtg-vault/ — override with BASE_PATH for other hosts.
 const base = process.env.BASE_PATH ?? '/mtg-vault/';
 
+// Shown in Profile → About so you can tell which version a device is running.
+function appVersion(): string {
+  if (process.env.APP_VERSION) return process.env.APP_VERSION;
+  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA.slice(0, 7);
+  try {
+    return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+  } catch {
+    return 'dev';
+  }
+}
+
 export default defineConfig({
   base,
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion()),
+    __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+  },
   plugins: [
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      // registered from src/main.tsx (virtual:pwa-register) so the app can check for updates and reload itself
+      injectRegister: false,
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'MTG Vault — Decks & Collection',
@@ -29,6 +47,10 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // a new version takes over open pages at once (registerSW then reloads them). vite-plugin-pwa only sets these
+        // itself when it injects the registration (injectRegister 'auto'); src/main.tsx registers instead.
+        skipWaiting: true,
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         globIgnores: ['data/**'],
         navigateFallback: `${base}index.html`,

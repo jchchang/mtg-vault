@@ -3,8 +3,9 @@ import { SegmentedBar, Sparkline } from '../components/charts';
 import { IBox, IChevron, IDownload, IPlus, IUpload } from '../components/icons';
 import { ExportSheet, ImportSheet, ListEditSheet } from '../components/ListSheets';
 import { Empty, Loading } from '../components/ui';
-import { listColor, useEntriesByList } from '../lib/hooks';
-import { computeTotals, formatPaid, formatUSD } from '../lib/prices';
+import { listColor, useEntriesByList, usePricing } from '../lib/hooks';
+import { formatPaid } from '../lib/prices';
+import { PRICE_SOURCES, type PricedTotals, type Pricing, totalsFor } from '../lib/pricing';
 import { navigate } from '../lib/router';
 import { recordHistory, useStore } from '../lib/store';
 import type { CardList, Entry } from '../lib/types';
@@ -16,6 +17,7 @@ export default function CollectionScreen() {
   const listsReady = useStore((s) => s.listsReady);
   const entriesReady = useStore((s) => s.entriesReady);
   const db = useStore((s) => s.priceDb);
+  const pricing = usePricing();
   const history = useStore((s) => s.history);
   const byList = useEntriesByList();
   const [tab, setTab] = useState<'binders' | 'lists'>('binders');
@@ -25,25 +27,27 @@ export default function CollectionScreen() {
 
   const binders = useMemo(() => lists.filter((l) => l.type === 'binder').sort((a, b) => a.createdAt - b.createdAt), [lists]);
   const others = useMemo(() => lists.filter((l) => l.type === 'list').sort((a, b) => a.createdAt - b.createdAt), [lists]);
-  const totalsBy = useMemo(() => new Map(lists.map((l) => [l.id, computeTotals(byList.get(l.id) ?? [], db)])), [lists, byList, db]);
+  const totalsBy = useMemo(() => new Map(lists.map((l) => [l.id, totalsFor(byList.get(l.id) ?? [], pricing)])), [lists, byList, pricing]);
   const collectionEntries = useMemo(() => binders.flatMap((b) => byList.get(b.id) ?? []), [binders, byList]);
-  const total = useMemo(() => computeTotals(collectionEntries, db), [collectionEntries, db]);
+  const total = useMemo(() => totalsFor(collectionEntries, pricing), [collectionEntries, pricing]);
   const exportEntries = useMemo(() => [...binders, ...others].flatMap((b) => byList.get(b.id) ?? []), [binders, others, byList]);
 
   useEffect(() => {
     if (db && entriesReady && user) void recordHistory(total.market, total.low, total.cards).catch(() => undefined);
   }, [db, entriesReady, user, total.market, total.low, total.cards]);
 
+  // value history is recorded as TCGplayer Market (US$): show the chart and weekly change only for that main price
+  const showHistory = pricing.main === 'tcg_market';
   const days = Object.keys(history).sort();
-  const series = days.slice(-30).map((d) => history[d].m);
+  const series = showHistory ? days.slice(-30).map((d) => history[d].m) : [];
   const weekAgo = days.filter((d) => d <= new Date(Date.now() - 7 * 86400e3).toISOString().slice(0, 10)).pop();
-  const delta = weekAgo ? total.market - history[weekAgo].m : null;
+  const delta = showHistory && weekAgo ? pricing.convert(total.market - history[weekAgo].m, 'USD') : null;
 
-  if (!user) return <SignedOut title="Collection" icon={<IBox />} text="Track every card you own across binders, with live TCGplayer Market and Low values." />;
+  if (!user) return <SignedOut title="Collection" icon={<IBox />} text="Track every card you own across binders, valued daily with TCGplayer, Card Kingdom or Cardmarket prices." />;
   if (!listsReady || !entriesReady) return <div className="screen"><div className="large-title" style={{ marginTop: 'calc(var(--safe-top) + 6px)' }}>Collection</div><Loading /></div>;
 
   const parts = binders
-    .map((b) => ({ b, v: totalsBy.get(b.id)?.market ?? 0 }))
+    .map((b) => ({ b, v: totalsBy.get(b.id)?.main ?? 0 }))
     .sort((a, b) => b.v - a.v);
   const top = parts.slice(0, 5);
   const rest = parts.slice(5).reduce((s, p) => s + p.v, 0);
@@ -65,22 +69,31 @@ export default function CollectionScreen() {
       </div>
 
       <div className="panel">
-        <div className="small muted">Collection value · TCG Market</div>
+        <div className="small muted">Collection value · {pricing.label()}</div>
         <div className="row-between" style={{ alignItems: 'flex-end' }}>
-          <div className="hero-value" data-testid="collection-value">{formatUSD(total.market)}</div>
-          <Sparkline values={series} label="Collection value, last 30 days" />
+          <div className="hero-value" data-testid="collection-value">{pricing.fmtOf(total.main)}</div>
+          {showHistory ? <Sparkline values={series} label="Collection value, last 30 days" /> : null}
         </div>
         <div className="row small muted" style={{ marginTop: 6, gap: 14, flexWrap: 'wrap' }}>
-          <span>TCG Low <b style={{ color: 'var(--text-1)' }}>{formatUSD(total.low)}</b></span>
+          {pricing.second ? (
+            <span>
+              {PRICE_SOURCES[pricing.second].label} <b style={{ color: 'var(--text-1)' }}>{pricing.fmtOf(total.second, pricing.second)}</b>
+            </span>
+          ) : null}
           <span><b style={{ color: 'var(--text-1)' }}>{total.cards.toLocaleString()}</b> cards</span>
           {delta != null && Math.abs(delta) >= 0.01 ? (
-            <span className={delta >= 0 ? 'delta-up' : 'delta-down'}>{delta >= 0 ? '▲' : '▼'} {formatUSD(Math.abs(delta))} vs last week</span>
+            <span className={delta >= 0 ? 'delta-up' : 'delta-down'}>{delta >= 0 ? '▲' : '▼'} {pricing.fmt(Math.abs(delta))} vs last week</span>
           ) : null}
           {formatPaid(total.paid) ? <span>Paid {formatPaid(total.paid)}</span> : null}
         </div>
+        {total.mainMissing && !pricing.pending() ? (
+          <div className="tiny dim" style={{ marginTop: 6 }} data-testid="collection-missing">
+            {total.mainMissing} card{total.mainMissing === 1 ? '' : 's'} with no {pricing.label()} price (counted as 0)
+          </div>
+        ) : null}
         {segs.length > 1 ? (
           <div style={{ marginTop: 14 }}>
-            <SegmentedBar ariaLabel="Value by binder" parts={segs} format={(v) => formatUSD(v, { compact: true })} />
+            <SegmentedBar ariaLabel="Value by binder" parts={segs} format={(v) => pricing.fmtOf(v, pricing.main, { compact: true })} />
           </div>
         ) : null}
       </div>
@@ -98,13 +111,13 @@ export default function CollectionScreen() {
             <div className="nm">All collection</div>
             <div className="small muted">{total.cards} cards in {binders.length} binder{binders.length === 1 ? '' : 's'}</div>
           </div>
-          <div className="price bold">{formatUSD(total.market)}</div>
+          <div className="price bold">{pricing.fmtOf(total.main)}</div>
           <IChevron className="chev" />
         </button>
       ) : null}
 
       {shown.map((l) => (
-        <BinderRow key={l.id} list={l} entries={byList.get(l.id) ?? []} totals={totalsBy.get(l.id)!} />
+        <BinderRow key={l.id} list={l} entries={byList.get(l.id) ?? []} totals={totalsBy.get(l.id)!} pricing={pricing} />
       ))}
       {shown.length === 0 ? (
         <Empty icon={<IBox />} title={tab === 'binders' ? 'No binders yet' : 'No lists yet'}>
@@ -123,7 +136,7 @@ export default function CollectionScreen() {
   );
 }
 
-function BinderRow({ list, entries, totals }: { list: CardList; entries: Entry[]; totals: ReturnType<typeof computeTotals> }) {
+function BinderRow({ list, entries, totals, pricing }: { list: CardList; entries: Entry[]; totals: PricedTotals; pricing: Pricing }) {
   const art = useMemo(() => {
     let best: Entry | null = null;
     for (const e of entries) if (e.c.art && (!best || (e.c.usd ?? 0) > (best.c.usd ?? 0))) best = e;
@@ -135,9 +148,11 @@ function BinderRow({ list, entries, totals }: { list: CardList; entries: Entry[]
       <span className="stripe" style={{ background: listColor(list) }} />
       <div className="grow" style={{ minWidth: 0 }}>
         <div className="nm ellipsis">{list.name}</div>
-        <div className="small muted">{totals.cards} cards · Low {formatUSD(totals.low, { compact: true })}</div>
+        <div className="small muted">
+          {totals.cards} cards{pricing.second ? ` · ${PRICE_SOURCES[pricing.second].short} ${pricing.fmtOf(totals.second, pricing.second, { compact: true })}` : ''}
+        </div>
       </div>
-      <div className="price bold">{formatUSD(totals.market, { compact: true })}</div>
+      <div className="price bold">{pricing.fmtOf(totals.main, pricing.main, { compact: true })}</div>
       <IChevron className="chev" />
     </button>
   );

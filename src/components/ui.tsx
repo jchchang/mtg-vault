@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { back } from '../lib/router';
 import { getSymbols } from '../lib/scryfall';
 import { IBack, IX } from './icons';
@@ -57,7 +58,9 @@ export function Sheet(props: { open: boolean; onClose: () => void; title?: React
     };
   }, [props.open]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!props.open) return null;
-  return (
+  // portal: a sheet opened from inside another sheet (e.g. store prices from the version list) must not be
+  // positioned or clipped by the outer sheet's scroll container / open animation
+  return createPortal(
     <>
       <div className="sheet-backdrop" style={{ zIndex: 50 + depth * 2 }} onClick={props.onClose} />
       <div className="sheet" role="dialog" aria-modal="true" style={{ zIndex: 51 + depth * 2 }}>
@@ -71,17 +74,19 @@ export function Sheet(props: { open: boolean; onClose: () => void; title?: React
         <div className="sheet-body">{props.children}</div>
         {props.footer ? <div style={{ padding: '10px 18px 12px', borderTop: '1px solid var(--line)' }}>{props.footer}</div> : null}
       </div>
-    </>
+    </>,
+    document.body,
   );
 }
 
 // ---------------- toast ----------------
 
-type ToastMsg = { id: number; text: string; kind: 'ok' | 'error'; action?: { label: string; run: () => void } };
+type ToastMsg = { id: number; text: string; kind: 'ok' | 'error'; action?: { label: string; run: () => void }; duration?: number };
 let toastListener: ((t: ToastMsg) => void) | null = null;
 let toastId = 0;
-export function toast(text: string, opts: { kind?: 'ok' | 'error'; action?: ToastMsg['action'] } = {}) {
-  toastListener?.({ id: ++toastId, text, kind: opts.kind ?? 'ok', action: opts.action });
+/** `duration` (ms) for longer messages; default 2.6 s, or 5 s when the toast has an action button. */
+export function toast(text: string, opts: { kind?: 'ok' | 'error'; action?: ToastMsg['action']; duration?: number } = {}) {
+  toastListener?.({ id: ++toastId, text, kind: opts.kind ?? 'ok', action: opts.action, duration: opts.duration });
 }
 export function errorToast(e: unknown) {
   toast(e instanceof Error ? e.message : String(e), { kind: 'error' });
@@ -94,7 +99,7 @@ export function ToastHost() {
     toastListener = (t) => {
       setMsg(t);
       clearTimeout(timer);
-      timer = setTimeout(() => setMsg(null), t.action ? 5000 : 2600);
+      timer = setTimeout(() => setMsg(null), t.duration ?? (t.action ? 5000 : 2600));
     };
     return () => {
       toastListener = null;

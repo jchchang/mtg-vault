@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { IExternal, IFlip, IPlus } from '../components/icons';
+import { StorePrices } from '../components/StorePrices';
 import { FINISH_LABEL, VersionList } from '../components/VersionList';
 import { Empty, errorToast, Header, Loading, ManaCost, RulesText, Sheet, Stepper, toast, Toggle } from '../components/ui';
-import { GC_CATEGORY_LABEL } from '../lib/bracket';
+import { bracketImpact, GC_CATEGORY_LABEL, impactText } from '../lib/bracket';
 import { commanderEligibility } from '../lib/commander';
-import { useLocalStorage } from '../lib/hooks';
+import { useLocalStorage, usePricing } from '../lib/hooks';
 import { LANG_LABELS, parsePrice } from '../lib/normalize';
-import { formatUSD, priceFor } from '../lib/prices';
+import { PRICE_SOURCES } from '../lib/pricing';
 import { navigate, useRoute } from '../lib/router';
 import { cardImage, finishesOf, getCard, getNamed, getPrints, getRulings, hasBackFace, type Ruling, snapFromCard } from '../lib/scryfall';
 import { addCard, createList, useStore } from '../lib/store';
@@ -190,6 +191,14 @@ export default function CardScreen() {
         </div>
       ) : null}
 
+      <div className="panel" style={{ marginTop: 12 }}>
+        <h3 style={{ marginBottom: 4 }}>Prices &amp; where to buy</h3>
+        <div className="tiny muted" style={{ marginBottom: 4 }}>
+          {card.set_name} · #{card.collector_number}
+        </div>
+        <StorePrices card={card} />
+      </div>
+
       <div className="pills" style={{ marginTop: 16 }}>
         <button className={`pill ${tab === 'versions' ? 'active' : ''}`} onClick={() => setTab('versions')}>
           Versions{prints ? ` (${prints.length})` : ''}
@@ -275,7 +284,8 @@ export function AddToListSheet({
   const lists = useStore((s) => s.lists);
   const entries = useStore((s) => s.entries);
   const settings = useStore((s) => s.settings);
-  const priceDb = useStore((s) => s.priceDb);
+  const bracketData = useStore((s) => s.bracketData);
+  const pricing = usePricing();
   const [lastList, setLastList] = useLocalStorage<string>('last-list', '');
   const [listId, setListId] = useState('');
   const [qty, setQty] = useState(1);
@@ -317,6 +327,11 @@ export function AddToListSheet({
 
   if (!card) return null;
   const snap = snapFromCard(card);
+  // Commander decks: what this card does to the bracket (Game Changers, fast mana, combos, MLD, extra turns)
+  const impact =
+    target?.type === 'deck' && (target.format ?? 'commander') === 'commander' && (board === 'main' || board === 'commander')
+      ? impactText(bracketImpact(entries.filter((e) => e.l === target.id), card.name, bracketData, { ignored: target.ignored, target: target.targetBracket }))
+      : '';
 
   const submit = async () => {
     if (!target) return;
@@ -325,7 +340,10 @@ export function AddToListSheet({
       await addCard(target.id, card, { qty, finish, board, cond, lang, price: parsePrice(price), cur: price ? 'USD' : null, proxy });
       setLastList(target.id);
       // no "View" link when the user is already looking at that list
-      toast(`Added ${qty}× ${card.name} to ${target.name}`, target.id === defaultListId ? {} : { action: { label: 'View', run: () => navigate(`list/${target.id}`) } });
+      toast(`Added ${qty}× ${card.name} to ${target.name}${impact ? ` — ${impact}` : ''}`, {
+        ...(target.id === defaultListId ? {} : { action: { label: 'View', run: () => navigate(`list/${target.id}`) } }),
+        ...(impact ? { duration: 6000 } : {}),
+      });
       onAdded?.();
       onClose();
     } catch (e) {
@@ -367,7 +385,8 @@ export function AddToListSheet({
             {card.set_name} · #{card.collector_number}
           </div>
           <div className="small">
-            Market {formatUSD(priceFor(snap, finish, priceDb).market)} · Low {formatUSD(priceFor(snap, finish, priceDb).low)}
+            {pricing.label()} {pricing.fmtOf(pricing.value(snap, finish))}
+            {pricing.second ? ` · ${PRICE_SOURCES[pricing.second].short} ${pricing.fmtOf(pricing.value(snap, finish, pricing.second), pricing.second)}` : ''}
           </div>
         </div>
       </div>
@@ -396,6 +415,7 @@ export function AddToListSheet({
               <button className="btn sm" onClick={() => quickCreate('binder')}>+ Binder</button>
             </div>
           </div>
+          {impact ? <div className="impact" role="note">⚠ {impact}</div> : null}
           {target?.type === 'deck' ? (
             <div className="field">
               <span>Board</span>
@@ -417,7 +437,7 @@ export function AddToListSheet({
             <div className="chips">
               {finishesOf(card).map((f) => (
                 <button key={f} className={`chip ${finish === f ? 'active' : ''}`} onClick={() => setFinish(f)}>
-                  {FINISH_LABEL[f]} · {formatUSD(priceFor(snap, f, priceDb).market)}
+                  {FINISH_LABEL[f]} · {pricing.fmtOf(pricing.value(snap, f))}
                 </button>
               ))}
             </div>

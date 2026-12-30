@@ -4,9 +4,11 @@
  * (the upstream APIs do not send CORS headers):
  *
  *   prices.json   TCGplayer Low / Mid / Market prices for every MTG product (via tcgcsv.com)
+ *   stores.json   Card Kingdom retail prices + product URLs (api.cardkingdom.com public price list) and
+ *                 Cardmarket trend prices (Scryfall bulk data), keyed by TCGplayer product id
  *   bracket.json  Commander bracket inputs: Game Changers, mass land denial, extra turns,
  *                 tutors (Scryfall Tagger) and two-card combos (Commander Spellbook)
- *   meta.json     Timestamps + counts, polled by the app to know when to refresh
+ *   meta.json     Timestamps + counts + Bank of Taiwan exchange rates, polled by the app to know when to refresh
  *
  * Usage: node scripts/build-data.mjs --out public/data [--fallback-base https://host/app/data]
  *
@@ -15,6 +17,10 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import readline from 'node:readline';
+import { Readable } from 'node:stream';
+import { createGunzip } from 'node:zlib';
+import { buildStoreTable, encodeStoreTable, parseBotRates } from './lib/stores.mjs';
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, cur, i, arr) => {
@@ -205,6 +211,71 @@ async function buildBracket() {
   };
 }
 
+/** Scryfall default_cards bulk file (JSON Lines, gzip), streamed so the ~500 MB of JSON never sits in memory. */
+async function* scryfallBulkCards() {
+  const { json: info } = await fetchJson('https://api.scryfall.com/bulk-data/default-cards');
+  const url = info.jsonl_download_uri || info.download_uri;
+  const res = await fetch(url, { headers: { 'User-Agent': UA } });
+  if (!res.ok || !res.body) throw new Error(`HTTP ${res.status} for ${url}`);
+  let stream = Readable.fromWeb(res.body);
+  // the file is served as application/gzip; only gunzip if fetch hasn't already decoded it
+  if (/\.gz($|\?)/.test(url) && !/gzip/i.test(res.headers.get('content-encoding') || '')) stream = stream.pipe(createGunzip());
+  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  for await (const line of rl) {
+    const t = line.trim().replace(/,$/, '');
+    if (!t || t === '[' || t === ']') continue;
+    yield JSON.parse(t);
+  }
+}
+
+async function buildStores() {
+  const cards = [];
+  let bulkUpdated = null;
+  for await (const c of scryfallBulkCards()) {
+    cards.push({ id: c.id, name: c.name, tcgplayer_id: c.tcgplayer_id, prices: { eur: c.prices?.eur, eur_foil: c.prices?.eur_foil } });
+  }
+  if (cards.length < 50000) throw new Error(`Suspiciously few Scryfall cards: ${cards.length}`);
+  bulkUpdated = (await fetchJson('https://api.scryfall.com/bulk-data/default-cards')).json.updated_at ?? null;
+  const { json: ck } = await fetchJson('https://api.cardkingdom.com/api/v2/pricelist', { timeoutMs: 180000 });
+  const ckRows = ck.data || [];
+  if (ckRows.length < 50000) throw new Error(`Suspiciously few Card Kingdom rows: ${ckRows.length}`);
+  const { rows, ckCount, cmCount, unmatched } = buildStoreTable({ cards, ckRows });
+  if (ckCount < 50000) throw new Error(`Only ${ckCount} Card Kingdom rows matched a TCGplayer product`);
+  console.log(`  stores: ${rows.size} products; Card Kingdom ${ckCount} matched / ${unmatched} unmatched; Cardmarket ${cmCount}`);
+  return {
+    v: 1,
+    updated: new Date().toISOString(),
+    ck: { source: 'Card Kingdom public price list (api.cardkingdom.com)', asOf: ck.meta?.created_at ?? null, count: ckCount },
+    cm: { source: 'Cardmarket trend prices via Scryfall bulk data', asOf: bulkUpdated, count: cmCount },
+    ...encodeStoreTable(rows),
+  };
+}
+
+/**
+ * Exchange rates relative to USD. Prefers the Bank of Taiwan daily board (what Taiwan banks quote); it sometimes
+ * answers automated clients with a bot-check page instead of the CSV — we don't try to get past that, we fall back
+ * to ExchangeRate-API's free open endpoint (attribution shown in the app).
+ */
+async function buildFx() {
+  const date = new Date().toISOString().slice(0, 10);
+  try {
+    const res = await fetch('https://rate.bot.com.tw/xrt/flcsv/0/day', { headers: { 'User-Agent': UA } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return { source: 'Bank of Taiwan', sourceUrl: 'https://rate.bot.com.tw/xrt?Lang=en-US', date, rates: parseBotRates(await res.text()) };
+  } catch (e) {
+    console.log(`  Bank of Taiwan rates unavailable (${e.message}); using ExchangeRate-API`);
+  }
+  const { json } = await fetchJson('https://open.er-api.com/v6/latest/USD');
+  if (json.result !== 'success' || !(json.rates?.TWD > 0)) throw new Error('ExchangeRate-API returned no TWD rate');
+  const pick = (c) => Math.round(json.rates[c] * 1e6) / 1e6;
+  return {
+    source: 'ExchangeRate-API',
+    sourceUrl: 'https://www.exchangerate-api.com',
+    date: json.time_last_update_unix ? new Date(json.time_last_update_unix * 1000).toISOString().slice(0, 10) : date,
+    rates: { USD: 1, TWD: pick('TWD'), EUR: pick('EUR'), JPY: pick('JPY') },
+  };
+}
+
 async function withFallback(name, builder) {
   try {
     const t0 = Date.now();
@@ -223,16 +294,37 @@ async function withFallback(name, builder) {
 
 async function main() {
   await mkdir(OUT, { recursive: true });
-  const [prices, bracket] = await Promise.all([
+  const fxBuilder = async () => {
+    try {
+      return { ...(await buildFx()), fresh: true };
+    } catch (e) {
+      console.error(`✗ exchange rates failed: ${e.message}`);
+      if (!FALLBACK) throw e;
+      const { json } = await fetchJson(`${FALLBACK.replace(/\/$/, '')}/meta.json`);
+      if (!json.fx) throw e;
+      return { ...json.fx, fresh: false };
+    }
+  };
+  const [prices, bracket, stores, fx] = await Promise.all([
     withFallback('prices.json', buildPrices),
     withFallback('bracket.json', buildBracket),
+    withFallback('stores.json', buildStores),
+    fxBuilder(),
   ]);
   await writeFile(path.join(OUT, 'prices.json'), JSON.stringify(prices.data));
   await writeFile(path.join(OUT, 'bracket.json'), JSON.stringify(bracket.data));
+  await writeFile(path.join(OUT, 'stores.json'), JSON.stringify(stores.data));
   const meta = {
     v: 1,
     built: new Date().toISOString(),
     prices: { updated: prices.data.updated, asOf: prices.data.asOf, count: prices.data.count, fresh: prices.fresh },
+    stores: {
+      updated: stores.data.updated,
+      fresh: stores.fresh,
+      ck: { asOf: stores.data.ck.asOf, count: stores.data.ck.count },
+      cm: { asOf: stores.data.cm.asOf, count: stores.data.cm.count },
+    },
+    fx,
     bracket: {
       updated: bracket.data.updated,
       fresh: bracket.fresh,

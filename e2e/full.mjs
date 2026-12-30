@@ -110,7 +110,7 @@ try {
   await page.waitForFunction(() => /\$[1-9]/.test(document.querySelector('[data-testid=collection-value]')?.textContent || ''), null, { timeout: 30000 });
   const value = await page.textContent('[data-testid=collection-value]');
   const lowText = await page.locator('.panel').first().innerText();
-  ok('collection shows total TCG Market value and TCG Low', /\$\d/.test(value) && /TCG Low \$\d/.test(lowText.replace(/\s+/g, ' ')), `${value} | ${lowText.replace(/\s+/g, ' ').slice(0, 80)}`);
+  ok('collection shows total TCG Market value and TCG Low', /\$\d/.test(value) && /TCGplayer Low \$\d/.test(lowText.replace(/\s+/g, ' ')), `${value} | ${lowText.replace(/\s+/g, ' ').slice(0, 80)}`);
   await shot(page, 'collection-value');
 
   // switch the owned copy to another printing from the entry sheet's version picker
@@ -145,6 +145,27 @@ try {
     .waitForFunction(() => { const i = document.querySelector('.sheet .print img'); return !!i && i.complete && i.naturalWidth > 0; }, null, { timeout: 30000 })
     .then(() => true, () => false);
   await shot(page, 'picker-versions');
+  // every store's price + a link to its page for this exact printing (Magic 2010 #146)
+  await page.getByRole('button', { name: 'Prices and buy links for Magic 2010 #146', exact: true }).click();
+  const store = page.locator('.sheet').last().locator('[data-testid=store-prices]');
+  await store.waitFor();
+  await page.waitForFunction(() => /cardkingdom\.com\/mtg\//.test([...document.querySelectorAll('.sheet')].pop()?.querySelector('a[aria-label="Buy on Card Kingdom"]')?.href || ''), null, { timeout: 30000 });
+  const hrefs = Object.fromEntries(
+    await Promise.all(['Buy on TCGplayer', 'Buy on Card Kingdom', 'Buy on Cardmarket', 'See price on MTGGoldfish', 'See price on Dragon Shield'].map(async (n) => [n, await store.getByRole('link', { name: n, exact: true }).getAttribute('href')])),
+  );
+  const storeText = (await store.innerText()).replace(/\s+/g, ' ');
+  await shot(page, 'store-prices');
+  ok(
+    'each printing has every store price and a buy link to that exact printing',
+    hrefs['Buy on TCGplayer'] === 'https://www.tcgplayer.com/product/32656?Printing=Normal' &&
+      hrefs['Buy on Card Kingdom'] === 'https://www.cardkingdom.com/mtg/2010-core-set/lightning-bolt' &&
+      hrefs['Buy on Cardmarket'] === 'https://www.cardmarket.com/en/Magic/Products?idProduct=21192' &&
+      hrefs['See price on MTGGoldfish'] === 'https://www.mtggoldfish.com/price/Magic+2010/Lightning+Bolt' &&
+      hrefs['See price on Dragon Shield'] === 'https://mtg.dragonshield.com/card/m10_146_LightningBolt' &&
+      /Card Kingdom Retail \$\d/i.test(storeText) && /Cardmarket Trend \$\d/i.test(storeText) && /Market \$\d/i.test(storeText),
+    `${storeText.slice(0, 150)} | ${JSON.stringify(hrefs)}`,
+  );
+  await page.locator('.sheet').last().getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Add Magic 2010 #146', exact: true }).click();
   await page.waitForSelector('.sheet button.primary >> text=Add 1 to My Binder');
   const addHead = (await page.locator('.sheet').last().innerText()).replace(/\s+/g, ' ');
@@ -176,6 +197,8 @@ try {
   await page.waitForSelector('.header h1 >> text=E2E Atraxa', { timeout: 30000 });
   await page.waitForSelector('.header .sub >> text=100 cards', { timeout: 30000 });
   ok('deck text imported (commander section recognised, 100 cards)', true);
+  await page.waitForFunction(() => /Battlecruiser/.test(document.querySelector('[data-testid=bracket-pill]')?.textContent || ''), null, { timeout: 30000 });
+  ok('deck header shows the live bracket (2 Battlecruiser)', (await page.textContent('[data-testid=bracket-pill]')).replace(/\s+/g, '') === '2Battlecruiser');
   await shot(page, 'deck-cards');
 
   // legality + bracket
@@ -191,6 +214,26 @@ try {
   await page.fill('input[aria-label="Add card by name"]', 'demonic tutor');
   await page.getByRole('button', { name: 'Quick add Demonic Tutor', exact: true }).click(); // one-tap path, default printing
   await page.waitForSelector('text=Added Demonic Tutor');
+  const addToast = (await page.locator('.toast').innerText()).replace(/\s+/g, ' ');
+  await page.waitForFunction(() => /Clash/.test(document.querySelector('[data-testid=bracket-pill]')?.textContent || ''), null, { timeout: 30000 });
+  ok('adding a Game Changer explains the bracket change and updates the header', /Game Changer \(Tutor\) → Bracket 3 Clash \(was 2\)/.test(addToast), addToast);
+  await shot(page, 'bracket-toast');
+  // return key → versions of the best match, with a warning before adding Permanent Fast Mana
+  await page.fill('input[aria-label="Add card by name"]', 'mana vault');
+  await page.waitForSelector('.dropdown .suggestion-row');
+  await page.press('input[aria-label="Add card by name"]', 'Enter');
+  await page.waitForSelector('[data-testid=bracket-impact]', { timeout: 30000 });
+  const warn = (await page.textContent('[data-testid=bracket-impact]')).replace(/\s+/g, ' ');
+  const pickerTitle = await page.locator('.sheet .sheet-head h2').first().innerText();
+  await shot(page, 'bracket-warning');
+  ok('return key opens the versions; restricted cards warn before adding', pickerTitle === 'Mana Vault' && /Game Changer \(Permanent Fast Mana\) → Bracket 4 High-Power \(was 3\)/.test(warn), `${pickerTitle}: ${warn}`);
+  await page.locator('.sheet').last().getByRole('button', { name: 'Close' }).click();
+  await page.fill('input[aria-label="Add card by name"]', '');
+  // deck menu: send the missing cards to a TCGplayer cart
+  await page.getByRole('button', { name: 'More actions' }).click();
+  const massHref = await page.locator('.sheet a.list-row', { hasText: 'missing cards on TCGplayer' }).getAttribute('href');
+  ok('deck menu sends missing cards to a TCGplayer cart (Mass Entry)', massHref.startsWith('https://www.tcgplayer.com/massentry?productline=Magic&c=') && decodeURIComponent(massHref).includes("1 Atraxa, Praetors' Voice") && decodeURIComponent(massHref).includes('1 Demonic Tutor'), massHref.slice(0, 120));
+  await page.locator('.sheet').last().getByRole('button', { name: 'Close' }).click();
   await page.locator('.tabs button', { hasText: 'Check' }).click();
   await page.waitForSelector('text=1 problem found', { timeout: 60000 });
   const issues = await page.locator('.issue.error').allInnerTexts();
@@ -269,6 +312,27 @@ try {
   await page.waitForSelector('.deck-tile', { timeout: 30000 });
   ok('life counter: 4 players at 40, taps change life and survive a reload', JSON.stringify(life1) === '[40,40,38,40]' && JSON.stringify(life2) === '[40,40,38,40]', `${JSON.stringify(life1)} → reload → ${JSON.stringify(life2)}`);
 
+  // reference price settings (like ManaBox): Card Kingdom in NT$
+  await tab(page, 'Profile');
+  const version = (await page.textContent('[data-testid=app-version]')).trim();
+  ok('Profile → About shows the app version', /^Version [0-9a-z.-]{3,} · built /.test(version), version);
+  await page.locator('[data-testid=price-settings] .field', { hasText: 'Main price' }).getByRole('button', { name: 'Card Kingdom', exact: true }).click();
+  await page.locator('[data-testid=price-settings] .field', { hasText: 'Currency' }).getByRole('button', { name: 'NT$', exact: true }).click();
+  // the change must reach the server before this "device" goes away (Firestore only resends it when the app is open again)
+  await page.waitForSelector('[data-testid=settings-sync] >> text=Saved to your account', { timeout: 30000 });
+  ok('price settings confirmed saved to the account', true, (await page.textContent('[data-testid=settings-sync]')).trim());
+  await shot(page, 'price-settings');
+  await tab(page, 'Collection');
+  // "…" while Card Kingdom prices load, then the real (non-zero) total
+  await page.waitForFunction(() => /NT\$[1-9]/.test(document.querySelector('[data-testid=collection-value]')?.textContent || ''), null, { timeout: 30000 });
+  const ckPanel = (await page.locator('.panel').first().innerText()).replace(/\s+/g, ' ');
+  ok(
+    'main price Card Kingdom + NT$ applies to the collection (cards Card Kingdom doesn\'t sell are listed)',
+    /Collection value · Card Kingdom NT\$[1-9][\d,]*/.test(ckPanel) && /TCGplayer Low NT\$[1-9][\d,]*/.test(ckPanel) && /2 cards with no Card Kingdom price \(counted as 0\)/.test(ckPanel),
+    ckPanel.slice(0, 200),
+  );
+  await shot(page, 'collection-ck-twd');
+
   ok('no uncaught errors on device 1', page.errors.length === 0, page.errors.slice(0, 3).join(' / '));
   await ctx.close();
 
@@ -279,14 +343,19 @@ try {
   await d2.page.fill('input[type=password]', password);
   await d2.page.locator('form button[type=submit]').click();
   await d2.page.waitForSelector('text=From ManaBox', { timeout: 30000 });
+  // settings arrive with the account (user doc); Card Kingdom prices load on demand
+  await d2.page.waitForFunction(() => /NT\$[1-9]/.test(document.querySelector('[data-testid=collection-value]')?.textContent || ''), null, { timeout: 30000 }).catch(() => {});
   const collText = (await d2.page.locator('.screen').innerText()).replace(/\s+/g, ' ');
   ok('second device sees binders synced from the cloud', /My Binder/.test(collText) && /From ManaBox/.test(collText), collText.slice(0, 140));
+  ok('price settings sync to the second device (Card Kingdom, NT$)', /Collection value · Card Kingdom NT\$[1-9]/.test(collText), collText.slice(0, 80));
   ok('ManaBox purchase prices keep their currency (EUR shown as €, not $)', /Paid €1\.16/.test(collText) && !/Paid \$/.test(collText), (collText.match(/Paid [^A-Z]*/) || ['no Paid'])[0]);
   await shot(d2.page, 'device2-collection');
   await tab(d2.page, 'Decks');
   await d2.page.waitForSelector('.deck-tile', { timeout: 30000 });
+  await d2.page.waitForFunction(() => /Bracket \d/.test(document.querySelector('.deck-tile')?.getAttribute('aria-label') || ''), null, { timeout: 30000 }).catch(() => {});
   const tile = await d2.page.locator('.deck-tile').first().getAttribute('aria-label');
   ok('second device sees the deck with all 101 cards', /E2E Atraxa, 101 cards/.test(tile), tile);
+  ok('deck tile shows the estimated bracket', /Bracket 3$/.test(tile), tile);
   await shot(d2.page, 'device2-decks');
 
   // cleanup: delete data via the app

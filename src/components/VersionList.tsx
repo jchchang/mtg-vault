@@ -1,19 +1,40 @@
 import { useEffect, useMemo, useState } from 'react';
-import { formatUSD, priceFor } from '../lib/prices';
+import { usePricing } from '../lib/hooks';
+import { PRICE_SOURCES, type Pricing } from '../lib/pricing';
+import { priceFor } from '../lib/prices';
 import { cardImage, finishesOf, getSets, type SetInfo, snapFromCard } from '../lib/scryfall';
-import { useStore } from '../lib/store';
-import type { Finish, ScryfallCard } from '../lib/types';
-import { IPlus } from './icons';
+import { FINISH_LABEL, type ScryfallCard } from '../lib/types';
+import { ICart, IPlus } from './icons';
+import { StorePricesSheet } from './StorePrices';
 import { Empty, Loading } from './ui';
 
-export const FINISH_LABEL: Record<Finish, string> = { nonfoil: 'Normal', foil: 'Foil', etched: 'Etched' };
+export { FINISH_LABEL };
 
-/** TCGplayer LOW / MID / MARKET for every finish the printing exists in. */
-export function PriceGrid({ card }: { card: ScryfallCard }) {
-  const db = useStore((s) => s.priceDb);
+/**
+ * TCGplayer LOW / MID / MARKET for every finish the printing exists in (in the user's currency), plus a row for
+ * Card Kingdom / Cardmarket when the user picked one of them as a reference price.
+ */
+export function PriceGrid({ card, pricing }: { card: ScryfallCard; pricing: Pricing }) {
   const finishes = finishesOf(card);
   const snap = snapFromCard(card);
-  const prices = finishes.map((f) => priceFor(snap, f, db));
+  const tcg = finishes.map((f) => priceFor(snap, f, pricing.priceDb));
+  const rows: { key: string; label: string; values: (number | null)[] }[] = (['low', 'mid', 'market'] as const).map((r) => ({
+    key: r,
+    label: r.toUpperCase(),
+    values: tcg.map((p) => pricing.convert(p[r], 'USD')),
+  }));
+  for (const s of [pricing.main, pricing.second]) {
+    if ((s === 'ck' || s === 'cm') && !rows.some((r) => r.key === s)) {
+      rows.push({
+        key: s,
+        label: PRICE_SOURCES[s].short,
+        values: finishes.map((f) => {
+          const r = pricing.raw(snap, f, s);
+          return pricing.convert(r.v, PRICE_SOURCES[s].cur);
+        }),
+      });
+    }
+  }
   return (
     <div className="price-grid" style={{ ['--cols' as string]: finishes.length }}>
       <span />
@@ -22,20 +43,20 @@ export function PriceGrid({ card }: { card: ScryfallCard }) {
           {FINISH_LABEL[f]}
         </span>
       ))}
-      {(['low', 'mid', 'market'] as const).map((row) => (
-        <PriceRow key={row} row={row} values={prices.map((p) => p[row])} />
+      {rows.map((row) => (
+        <PriceRow key={row.key} row={row} pricing={pricing} />
       ))}
     </div>
   );
 }
 
-function PriceRow({ row, values }: { row: 'low' | 'mid' | 'market'; values: (number | null)[] }) {
+function PriceRow({ row, pricing }: { row: { key: string; label: string; values: (number | null)[] }; pricing: Pricing }) {
   return (
     <>
-      <span className={`l ${row}`}>{row.toUpperCase()}</span>
-      {values.map((v, i) => (
+      <span className={`l ${row.key}`}>{row.label}</span>
+      {row.values.map((v, i) => (
         <span key={i} className="v">
-          {formatUSD(v)}
+          {pricing.fmtOf(v, row.key === 'ck' || row.key === 'cm' ? row.key : null)}
         </span>
       ))}
     </>
@@ -68,10 +89,11 @@ export function VersionList({
   /** tapping a printing's image; defaults to onAdd */
   onSelect?: (p: ScryfallCard) => void;
 }) {
-  const db = useStore((s) => s.priceDb);
+  const pricing = usePricing();
   const [sets, setSets] = useState<Map<string, SetInfo> | null>(null);
   const [filter, setFilter] = useState('');
   const [sort, setSort] = useState<SortMode>('new');
+  const [buyFor, setBuyFor] = useState<ScryfallCard | null>(null);
 
   useEffect(() => {
     getSets().then(setSets).catch(() => undefined);
@@ -82,15 +104,15 @@ export function VersionList({
     const f = filter.trim().toLowerCase();
     let ps = f ? prints.filter((p) => p.set_name.toLowerCase().includes(f) || p.set.toLowerCase() === f) : prints;
     if (sort !== 'new') {
-      // cheapest finish's market price; unpriced printings go last in both directions
+      // cheapest finish's main reference price; unpriced printings go last in both directions
       const val = (p: ScryfallCard) => {
         const snap = snapFromCard(p);
-        return Math.min(...finishesOf(p).map((fi) => priceFor(snap, fi, db).market ?? Number.POSITIVE_INFINITY));
+        return Math.min(...finishesOf(p).map((fi) => pricing.value(snap, fi) ?? Number.POSITIVE_INFINITY));
       };
       ps = [...ps].sort((a, b) => (sort === 'low' ? val(a) - val(b) : (Number.isFinite(val(b)) ? val(b) : -1) - (Number.isFinite(val(a)) ? val(a) : -1)));
     }
     return ps;
-  }, [prints, filter, sort, db]);
+  }, [prints, filter, sort, pricing]);
 
   // group consecutive printings by set (only when sorted by date)
   const groups: { set: string; name: string; items: ScryfallCard[] }[] = [];
@@ -106,7 +128,7 @@ export function VersionList({
         <input className="input" placeholder="Filter sets" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter versions by set" />
       </div>
       <div className="chips" style={{ marginTop: 8 }}>
-        <span className="small muted" style={{ alignSelf: 'center' }}>TCGplayer prices · sort:</span>
+        <span className="small muted" style={{ alignSelf: 'center' }}>Prices · sort:</span>
         {SORTS.map(([v, l]) => (
           <button key={v} className={`chip ${sort === v ? 'active' : ''}`} onClick={() => setSort(v)}>
             {l}
@@ -127,18 +149,26 @@ export function VersionList({
                 <img className="thumb lg" src={cardImage(p, 'small') ?? ''} alt="" loading="lazy" />
                 <span className="cn">#{p.collector_number}</span>
               </button>
-              <PriceGrid card={p} />
-              <button className="icon-btn accent" aria-label={`Add ${p.set_name} #${p.collector_number}`} onClick={() => onAdd(p)}>
-                <IPlus />
-              </button>
+              <PriceGrid card={p} pricing={pricing} />
+              <div className="print-actions">
+                <button className="icon-btn" aria-label={`Prices and buy links for ${p.set_name} #${p.collector_number}`} onClick={() => setBuyFor(p)}>
+                  <ICart />
+                </button>
+                <button className="icon-btn accent" aria-label={`Add ${p.set_name} #${p.collector_number}`} onClick={() => onAdd(p)}>
+                  <IPlus />
+                </button>
+              </div>
             </div>
           ))}
         </div>
       ))}
       {prints && !shown.length ? <Empty title="No versions match that filter" /> : null}
       <p className="tiny dim" style={{ marginTop: 10 }}>
-        LOW / MID / MARKET are TCGplayer prices (updated daily{db?.asOf ? `, as of ${new Date(db.asOf).toLocaleDateString()}` : ''}).
+        LOW / MID / MARKET are TCGplayer prices{pricing.needsStoreDb ? ' · CK = Card Kingdom · CM = Cardmarket trend' : ''} (updated daily
+        {pricing.priceDb?.asOf ? `, as of ${new Date(pricing.priceDb.asOf).toLocaleDateString()}` : ''}). Tap the cart for every store's price and a buy
+        link.
       </p>
+      <StorePricesSheet card={buyFor} onClose={() => setBuyFor(null)} />
     </>
   );
 }
