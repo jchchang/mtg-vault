@@ -341,7 +341,7 @@ export default function ScanScreen() {
             ) : (
               <p>
                 Hold a card in the frame: the scanner reads its name and, on cards from 2014 on, the set and collector number.
-                Everything runs on this device; the first start downloads the reader (about 7 MB).
+                Everything runs on this device; the first start downloads the reader (about 5 MB).
               </p>
             )}
             <div className="row" style={{ gap: 10, justifyContent: 'center' }}>

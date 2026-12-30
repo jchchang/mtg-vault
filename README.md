@@ -28,7 +28,7 @@ can sign in from any device.
    A card held in view is added once; take it away and show it again for a second copy. **Auto** off = read only when you
    tap the round button. **Photo** reads a picture instead (no camera needed). Then **+** adds one card (with its count),
    or **Add all…** puts the whole list in a binder, deck or list. The camera is off whenever you leave the tab; the
-   Scanned list stays on this device until you clear it. The first start downloads the reader (about 7 MB, once).
+   Scanned list stays on this device until you clear it. The first start downloads the reader (about 5 MB, once).
    *Tips:* even light, no glare (tilt foils), the card flat and filling the outline. English cards only; cards printed
    before mid-2014 have no set line, so check their printing. In tests it named 94% of camera-like photos correctly and
    never added a wrong card when unsure (it reads nothing instead); see *Scanning accuracy* below.
