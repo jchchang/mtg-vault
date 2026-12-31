@@ -4,10 +4,10 @@ import { FinishBadge } from '../components/FinishBadge';
 import { ExportSheet, ImportSheet, ListEditSheet } from '../components/ListSheets';
 import { NameThumb } from '../components/NameThumb';
 import { OwnedBadge, OwnedPanel, useOwned } from '../components/Owned';
-import { StorePrices } from '../components/StorePrices';
+import { PricesPanel, StorePrices } from '../components/StorePrices';
 import { VersionList } from '../components/VersionList';
-import { ColorPips, Empty, errorToast, Header, Loading, ManaCost, Sheet, Stepper, toast, Toggle } from '../components/ui';
-import { badgesFor, type BracketData, bracketForEntries, bracketImpact, deckCardBadges, impactText } from '../lib/bracket';
+import { ColorPips, Empty, errorToast, Header, Loading, Sheet, Stepper, toast, Toggle } from '../components/ui';
+import { badgesFor, type BracketData, bracketForEntries, bracketImpact, type BracketResult, deckCardBadges, gameChangerRoom, impactText } from '../lib/bracket';
 import { commanderEligibility } from '../lib/commander';
 import { searchNames } from '../lib/fuzzy';
 import { listColor, useDebounced, useEntriesByList, useListTotals, useNameIndex, useOwnedIndex, usePricing } from '../lib/hooks';
@@ -16,13 +16,13 @@ import { formatPaid } from '../lib/prices';
 import { PRICE_SOURCES, type PriceSource, type Pricing } from '../lib/pricing';
 import { infoForName } from '../lib/owned';
 import { navigate, usePaneState, useRoute } from '../lib/router';
-import { cardImage, defaultFinish, finishesOf, getCard, getNamed, getPrints, snapFromCard } from '../lib/scryfall';
+import { cardImage, defaultFinish, finishesOf, getCard, getNamed, getPrints, RateLimitError, snapFromCard } from '../lib/scryfall';
 import { primaryType } from '../lib/stats';
 import { addCard, copyEntries, deleteEntries, deleteList, duplicateList, ensureThumbs, setQty, updateEntry, useStore } from '../lib/store';
 import { finishLabel, PLAIN, savedFinishLabel } from '../lib/treatments';
 import { BOARDS, type Board, type CardList, CONDITIONS, type Condition, type Entry, FORMATS, type ScryfallCard } from '../lib/types';
 import { AddToListSheet } from './CardScreen';
-import { DeckCheck, DeckStatsPanel, SampleHand } from './DeckPanels';
+import { type CheckPart, DeckCheck, DeckStatsPanel, SampleHand } from './DeckPanels';
 import { Highlight } from './SearchScreen';
 
 type GroupBy = 'type' | 'color' | 'mv' | 'rarity' | 'set' | 'none';
@@ -78,6 +78,14 @@ export default function ListScreen() {
   const [missingOnly, setMissingOnly] = usePaneState('missingOnly', false);
   const [showOptions, setShowOptions] = usePaneState('showOptions', false);
   const [selectedId, setSelectedId] = usePaneState<string | null>('selected', null);
+  /** Prices & links of the open card: closed each time a card is opened, then kept as left (also after a reload) */
+  const [pricesOpen, setPricesOpen] = usePaneState('pricesOpen', false);
+  const openEntry = (e: Entry) => {
+    setPricesOpen(false);
+    setSelectedId(e.id);
+  };
+  /** the part of Check to go to, when it was opened from the top of the deck page */
+  const [checkPart, setCheckPart] = useState<CheckPart | null>(null);
   const [menu, setMenu] = useState(false);
   const [editing, setEditing] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -184,26 +192,23 @@ export default function ListScreen() {
       <div className="panel" style={{ position: 'relative', overflow: 'hidden' }}>
         {cover ? <div style={{ position: 'absolute', inset: 0, backgroundImage: `url(${cover})`, backgroundSize: 'cover', backgroundPosition: 'center 30%', opacity: 0.22 }} /> : null}
         <div style={{ position: 'relative' }}>
+          {bracket ? (
+            <DeckFacts
+              bracket={bracket}
+              ready={!!bracketData}
+              onOpen={(part) => {
+                setTab('check');
+                setCheckPart(part);
+              }}
+            />
+          ) : null}
           <div className="row-between">
             <div>
               <div className="small muted">Value ({pricing.label()})</div>
               <div style={{ fontSize: 30, fontWeight: 750, letterSpacing: -0.5 }} data-testid="list-value">{pricing.fmtOf(totals.main)}</div>
             </div>
             {isDeck ? (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
-                <ColorPips colors={ci} size={20} />
-                {bracket ? (
-                  <button
-                    className={`bracket-pill ${bracket.target && !bracket.target.ok ? 'over' : ''}`}
-                    onClick={() => setTab('check')}
-                    data-testid="bracket-pill"
-                    aria-label={`Bracket ${bracket.bracket} ${bracket.name} — open the Check tab`}
-                  >
-                    <span className="n">{bracketData ? bracket.bracket : '…'}</span>
-                    {bracketData ? bracket.name : 'Bracket'}
-                  </button>
-                ) : null}
-              </div>
+              <ColorPips colors={ci} size={20} />
             ) : !isAll ? (
               <span style={{ width: 14, height: 14, borderRadius: 4, background: listColor(list) }} />
             ) : null}
@@ -234,7 +239,14 @@ export default function ListScreen() {
               ['hand', 'Hand', IHand],
             ] as const
           ).map(([k, label, Icon]) => (
-            <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
+            <button
+              key={k}
+              className={tab === k ? 'active' : ''}
+              onClick={() => {
+                setTab(k);
+                setCheckPart(null);
+              }}
+            >
               <Icon /> {label}
             </button>
           ))}
@@ -308,8 +320,7 @@ export default function ListScreen() {
                     showList={isAll}
                     pricing={pricing}
                     badges={badges ? badgesFor(badges, e.name) : null}
-                    compact={!isDeck}
-                    onEdit={() => setSelectedId(e.id)}
+                    onEdit={() => openEntry(e)}
                   />
                 ))}
               </div>
@@ -326,7 +337,7 @@ export default function ListScreen() {
       ) : null}
 
       {isDeck && tab === 'stats' ? <DeckStatsPanel entries={entries} /> : null}
-      {isDeck && tab === 'check' ? <DeckCheck list={list} entries={entries} /> : null}
+      {isDeck && tab === 'check' ? <DeckCheck list={list} entries={entries} part={checkPart} onPartShown={() => setCheckPart(null)} /> : null}
       {isDeck && tab === 'hand' ? <SampleHand entries={entries} /> : null}
 
       <Sheet open={menu} onClose={() => setMenu(false)} title={list.name}>
@@ -341,7 +352,49 @@ export default function ListScreen() {
       <ListEditSheet open={editing} onClose={() => setEditing(false)} list={list} />
       <ImportSheet open={importing} onClose={() => setImporting(false)} list={list} />
       <ExportSheet open={exporting} onClose={() => setExporting(false)} list={isAll ? undefined : list} entries={entries} missing={isDeck ? missing : undefined} />
-      <EntrySheet entry={selectedId ? (entries.find((x) => x.id === selectedId) ?? null) : null} onClose={() => setSelectedId(null)} />
+      <EntrySheet
+        entry={selectedId ? (entries.find((x) => x.id === selectedId) ?? null) : null}
+        pricesOpen={pricesOpen}
+        onTogglePrices={() => setPricesOpen((o) => !o)}
+        onClose={() => setSelectedId(null)}
+      />
+    </div>
+  );
+}
+
+/**
+ * What matters most about a Commander deck, at the very top of its page: the bracket and the number of Game Changers,
+ * live while cards are added. Tapping one goes to its details under Check.
+ */
+function DeckFacts({
+  bracket,
+  ready,
+  onOpen,
+}: {
+  bracket: BracketResult;
+  /** the bracket data has loaded */
+  ready: boolean;
+  onOpen: (part: CheckPart) => void;
+}) {
+  const { target } = bracket;
+  const count = bracket.gameChangers.length;
+  const room = gameChangerRoom(bracket);
+  return (
+    <div className="deck-facts">
+      <button className={target && !target.ok ? 'over' : ''} onClick={() => onOpen('bracket')} data-testid="deck-bracket">
+        <span className="k">Bracket{target ? ` · target ${target.bracket}` : ''}</span>
+        <span className="v">
+          <span className="n">{ready ? bracket.bracket : '…'}</span>
+          {ready ? <span>{bracket.name}</span> : null}
+        </span>
+      </button>
+      <button className={room.over ? 'over' : ''} onClick={() => onOpen('gamechangers')} data-testid="deck-gamechangers">
+        <span className="k">Game Changers</span>
+        <span className="v">
+          <span className="n gc">{ready ? count : '…'}</span>
+          {ready ? <span className="room">{room.text}</span> : null}
+        </span>
+      </button>
     </div>
   );
 }
@@ -352,13 +405,13 @@ const LONG_TAG: Record<PriceSource, string> = { tcg_low: 'LOW', tcg_market: 'MKT
 
 const BADGE_CLASS: Record<string, string> = { 'Fast mana': 'fm', GC: 'gc', MLD: 'mld', 'Extra turn': 'xturn', Combo: 'combo' };
 
+/** One card of a binder, list or deck, the same in all of them: tap it (or ✏️) to edit, 👁 opens its card page. */
 function EntryRow({
   e,
   missing,
   showList,
   pricing,
   badges,
-  compact,
   onEdit,
 }: {
   e: Entry;
@@ -367,61 +420,44 @@ function EntryRow({
   pricing: Pricing;
   /** bracket badges in Commander decks (null elsewhere: plain Game Changer flag) */
   badges: string[] | null;
-  /** binders and lists: no mana cost; 👁 View (card page) and ✏️ Edit buttons instead */
-  compact: boolean;
   onEdit: () => void;
 }) {
   const lists = useStore((s) => s.lists);
   const main = pricing.value(e.c, e.finish);
   const second = pricing.second ? pricing.value(e.c, e.finish, pricing.second) : null;
   const cond = CONDITIONS.find((c) => c.value === e.cond)?.short;
-  const body = (
-    <>
-      <span className="qty">{e.qty}×</span>
-      <img className="thumb" src={e.c.img ? e.c.img.replace('/normal/', '/small/') : ''} alt="" loading="lazy" />
-      <div className="grow" style={{ minWidth: 0 }}>
-        <div className="row" style={{ gap: 6 }}>
-          <span className="nm ellipsis">{e.name}</span>
-        </div>
-        <div className="meta">
-          {compact ? null : <ManaCost cost={e.c.mana.split(' // ')[0]} />}
-          <span>{e.set.toUpperCase()} #{e.cn}</span>
-          <FinishBadge finish={e.finish} c={e.c} />
-          {cond && cond !== 'NM' ? <span>{cond}</span> : null}
-          {e.lang !== 'en' ? <span>{e.lang.toUpperCase()}</span> : null}
-          {e.proxy ? <span className="badge proxy">Proxy</span> : null}
-          {badges
-            ? badges.map((b) => (
-                <span key={b} className={`badge ${BADGE_CLASS[b] ?? 'gc'}`}>
-                  {b}
-                </span>
-              ))
-            : e.c.gc
-              ? <span className="badge gc">GC</span>
-              : null}
-          {missing ? <span className="badge missing">Missing</span> : null}
-          {showList ? <span className="dim">{lists.find((l) => l.id === e.l)?.name}</span> : null}
-        </div>
-      </div>
-      <div className="price small">
-        <div>{pricing.fmtOf(main != null ? main * e.qty : null)}</div>
-        <div className="tiny" style={{ color: 'var(--low)', fontWeight: 600 }}>
-          {pricing.second && second != null ? `${SHORT_TAG[pricing.second]} ${pricing.fmt(second * e.qty)}` : ''}
-        </div>
-      </div>
-    </>
-  );
-  if (!compact) {
-    return (
-      <button className="entry-row" onClick={onEdit}>
-        {body}
-      </button>
-    );
-  }
   return (
-    <div className="entry-row split">
+    <div className="entry-row">
       <button className="entry-main" onClick={onEdit}>
-        {body}
+        <span className="qty">{e.qty}×</span>
+        <img className="thumb" src={e.c.img ? e.c.img.replace('/normal/', '/small/') : ''} alt="" loading="lazy" />
+        <div className="grow" style={{ minWidth: 0 }}>
+          <div className="nm">{e.name}</div>
+          <div className="meta">
+            <span>{e.set.toUpperCase()} #{e.cn}</span>
+            <FinishBadge finish={e.finish} c={e.c} />
+            {cond && cond !== 'NM' ? <span>{cond}</span> : null}
+            {e.lang !== 'en' ? <span>{e.lang.toUpperCase()}</span> : null}
+            {e.proxy ? <span className="badge proxy">Proxy</span> : null}
+            {badges
+              ? badges.map((b) => (
+                  <span key={b} className={`badge ${BADGE_CLASS[b] ?? 'gc'}`}>
+                    {b}
+                  </span>
+                ))
+              : e.c.gc
+                ? <span className="badge gc">GC</span>
+                : null}
+            {missing ? <span className="badge missing">Missing</span> : null}
+            {showList ? <span className="dim">{lists.find((l) => l.id === e.l)?.name}</span> : null}
+          </div>
+        </div>
+        <div className="price small">
+          <div>{pricing.fmtOf(main != null ? main * e.qty : null)}</div>
+          <div className="tiny" style={{ color: 'var(--low)', fontWeight: 600 }}>
+            {pricing.second && second != null ? `${SHORT_TAG[pricing.second]} ${pricing.fmt(second * e.qty)}` : ''}
+          </div>
+        </div>
       </button>
       <div className="row-icons">
         <button className="mini-btn" aria-label={`View ${e.name}`} onClick={() => navigate(`card/${e.sid}`)}>
@@ -584,11 +620,13 @@ function VersionPickerSheet({ name, list, onClose, onAdded }: { name: string | n
   );
 }
 
-function EntrySheet({ entry, onClose }: { entry: Entry | null; onClose: () => void }) {
+function EntrySheet({ entry, pricesOpen, onTogglePrices, onClose }: { entry: Entry | null; pricesOpen: boolean; onTogglePrices: () => void; onClose: () => void }) {
   const lists = useStore((s) => s.lists);
   const treatments = useStore((s) => s.treatments);
   const pricing = usePricing();
   const [card, setCard] = useState<ScryfallCard | null>(null);
+  /** why the card's links couldn't be loaded */
+  const [failed, setFailed] = useState('');
   const [prints, setPrints] = useState<ScryfallCard[] | null>(null);
   const [showVersions, setShowVersions] = useState(false);
   const [price, setPrice] = useState('');
@@ -596,16 +634,30 @@ function EntrySheet({ entry, onClose }: { entry: Entry | null; onClose: () => vo
 
   useEffect(() => {
     if (!entry) return;
+    let alive = true; // a slow answer must not put this card's links and versions on the next card opened
     setCard(null);
+    setFailed('');
     setPrints(null);
     setShowVersions(false);
     setPrice(entry.price != null ? String(entry.price) : '');
     setMoveTo('');
-    getCard(entry.sid).then(setCard).catch(() => undefined);
+    getCard(entry.sid)
+      .then((c) => alive && setCard(c))
+      .catch((e) => alive && setFailed(e instanceof RateLimitError ? e.message : 'Couldn’t load this card’s links. Check the connection, then open the card again.'));
+    return () => {
+      alive = false;
+    };
   }, [entry?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (showVersions && card && !prints) getPrints(card).then(setPrints).catch(() => setPrints([]));
+    if (!showVersions || !card || prints) return;
+    let alive = true;
+    getPrints(card)
+      .then((ps) => alive && setPrints(ps))
+      .catch(() => alive && setPrints([]));
+    return () => {
+      alive = false;
+    };
   }, [showVersions, card, prints]);
 
   if (!entry) return null;
@@ -668,12 +720,15 @@ function EntrySheet({ entry, onClose }: { entry: Entry | null; onClose: () => vo
         </div>
       ) : null}
 
-      {card ? (
-        <div className="panel" style={{ marginTop: 12 }}>
-          <h3 style={{ marginBottom: 4 }}>Prices &amp; links</h3>
+      <PricesPanel open={pricesOpen} onToggle={onTogglePrices}>
+        {card ? (
           <StorePrices card={card} finish={entry.finish} />
-        </div>
-      ) : null}
+        ) : failed ? (
+          <p className="small muted" style={{ margin: 0 }}>{failed}</p>
+        ) : (
+          <Loading />
+        )}
+      </PricesPanel>
 
       <div className="stack" style={{ marginTop: 14 }}>
         <div className="field">

@@ -49,6 +49,30 @@ async function tabRoot(page, name) {
 }
 // every tab's screens stay loaded (hidden): only look at what is on screen
 const onScreen = (sel) => `.pane:not([hidden]) ${sel}`;
+const flat = (t) => t.replace(/\s+/g, ' ').trim();
+/** what a card's row in a binder, list or deck has */
+const rowParts = (page, name) =>
+  page
+    .locator('.entry-row:visible', { has: page.getByRole('button', { name: `Edit ${name}`, exact: true }) })
+    .first()
+    .evaluate((r, n) => ({ view: !!r.querySelector(`[aria-label="View ${n}"]`), edit: !!r.querySelector(`[aria-label="Edit ${n}"]`), mana: !!r.querySelector('.mana'), parts: [...r.querySelectorAll('.entry-main > *, .row-icons > *')].map((e) => e.className.split(' ')[0]).join(' ') }), name);
+/** Prices & links in the open edit sheet: closed at first? how many links once tapped? (left open) */
+async function sheetPrices(page) {
+  const head = page.locator('.sheet .prices-head');
+  await head.waitFor();
+  const closed = (await head.getAttribute('aria-expanded')) === 'false' && (await page.locator('.sheet [data-testid=store-prices]').count()) === 0;
+  await head.click();
+  await page.waitForSelector('.sheet [data-testid=store-prices]', { timeout: 30000 });
+  return { closed, links: await page.locator('.sheet [data-testid=store-prices] a[aria-label^="Open on "]').count() };
+}
+/** the top of a Commander deck's page: bracket and Game Changers, and what is the first thing under the header */
+const deckFacts = (page) =>
+  page.evaluate(() => {
+    const pane = document.querySelector('.pane:not([hidden])');
+    const text = (id) => pane.querySelector(`[data-testid=${id}]`)?.innerText.replace(/\s+/g, ' ').trim() ?? '';
+    const top = (id) => pane.querySelector(`[data-testid=${id}]`)?.getBoundingClientRect().top ?? Infinity;
+    return { bracket: text('deck-bracket'), gameChangers: text('deck-gamechangers'), aboveValue: Math.max(top('deck-bracket'), top('deck-gamechangers')) < top('list-value') };
+  });
 
 const DECK = `Commander
 1 Atraxa, Praetors' Voice
@@ -171,7 +195,7 @@ try {
   await page.locator('.binder-row:visible', { hasText: 'My Binder' }).click();
   await page.waitForSelector('.entry-row:visible', { timeout: 30000 });
   const beforeVer = setCn(await page.locator('.entry-row:visible .meta').first().innerText());
-  const row = await page.locator('.entry-row:visible').first().evaluate((r) => ({ split: r.classList.contains('split'), mana: !!r.querySelector('.mana'), view: !!r.querySelector('[aria-label="View Sol Ring"]'), edit: !!r.querySelector('[aria-label="Edit Sol Ring"]') }));
+  const row = await rowParts(page, 'Sol Ring');
   await shot(page, 'binder-row-icons');
   await page.getByRole('button', { name: 'View Sol Ring' }).click();
   await page.waitForSelector('.header h1 >> text=Sol Ring', { timeout: 30000 });
@@ -179,8 +203,10 @@ try {
   const viewTab = (await page.locator('nav.tabbar a.active').innerText()).trim();
   await page.getByRole('button', { name: 'Back' }).click();
   await page.waitForSelector('.header h1 >> text=My Binder');
-  ok('binder rows: mana cost replaced by 👁 View (opens the card page in Collection; Back returns) and ✏️ Edit', row.split && !row.mana && row.view && row.edit && /^#\/card\//.test(viewHash) && viewTab === 'Collection', JSON.stringify({ ...row, viewHash, viewTab }));
+  ok('binder rows: 👁 View (opens the card page in Collection; Back returns) and ✏️ Edit, no mana cost', row.view && row.edit && !row.mana && /^#\/card\//.test(viewHash) && viewTab === 'Collection', JSON.stringify({ ...row, viewHash, viewTab }));
   await page.getByRole('button', { name: 'Edit Sol Ring' }).click();
+  const binderPrices = await sheetPrices(page);
+  ok('binder: a card opens with Prices & links closed; tapped, it lists every store with an Open link', binderPrices.closed && binderPrices.links === 6, JSON.stringify(binderPrices));
   await page.getByRole('button', { name: 'Change version' }).click();
   await page.waitForFunction(() => document.querySelectorAll('.sheet .panel .list-row').length > 20, null, { timeout: 30000 });
   const versionRows = (await page.locator('.sheet .panel .list-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
@@ -272,11 +298,35 @@ try {
   await page.waitForSelector('.header h1 >> text=E2E Atraxa', { timeout: 30000 });
   await page.waitForSelector('.header .sub >> text=100 cards', { timeout: 30000 });
   ok('deck text imported (commander section recognised, 100 cards)', true);
-  await page.waitForFunction(() => /Battlecruiser/.test(document.querySelector('[data-testid=bracket-pill]')?.textContent || ''), null, { timeout: 30000 });
-  ok('deck header shows the live bracket (2 Battlecruiser)', (await page.textContent('[data-testid=bracket-pill]')).replace(/\s+/g, '') === '2Battlecruiser');
-  const deckMana = await page.locator('.entry-row:visible .mana').count();
-  ok('deck rows keep the mana cost', deckMana > 0, `${deckMana} rows with mana cost`);
+  await page.waitForFunction(() => /Battlecruiser/.test(document.querySelector('[data-testid=deck-bracket]')?.textContent || ''), null, { timeout: 30000 });
+  const facts2 = await deckFacts(page);
+  ok('the top of a deck shows its bracket and number of Game Changers, above the value', facts2.bracket === 'Bracket 2 Battlecruiser' && facts2.gameChangers === 'Game Changers 0 none allowed' && facts2.aboveValue, JSON.stringify(facts2));
+  // the cards of a deck look and open as in Collection
+  const deckRow = await rowParts(page, 'Sol Ring');
   await shot(page, 'deck-cards');
+  await page.getByRole('button', { name: 'View Sol Ring' }).click();
+  await page.waitForSelector(onScreen('.prices-head'), { timeout: 30000 });
+  const deckView = {
+    hash: await page.evaluate(() => location.hash),
+    tab: (await page.locator('nav.tabbar a.active').innerText()).trim(),
+    pricesOpen: await page.locator(onScreen('.prices-head')).getAttribute('aria-expanded'),
+  };
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.waitForSelector('.header h1 >> text=E2E Atraxa');
+  ok(
+    'deck rows are laid out as in a binder; 👁 View opens the card page in Decks with Prices & links closed, Back returns to the deck',
+    deckRow.parts === row.parts && deckRow.view && deckRow.edit && !deckRow.mana && /^#\/card\//.test(deckView.hash) && deckView.tab === 'Decks' && deckView.pricesOpen === 'false',
+    JSON.stringify({ ...deckRow, ...deckView }),
+  );
+  await page.getByRole('button', { name: 'Edit Sol Ring' }).click();
+  const deckPrices = await sheetPrices(page);
+  await shot(page, 'deck-edit-prices-open');
+  await page.locator('.sheet').getByRole('button', { name: 'Close' }).click();
+  await page.locator('.entry-row:visible .entry-main', { hasText: 'Arcane Signet' }).click(); // the row itself opens the same sheet
+  const nextClosed = (await page.locator('.sheet .prices-head').getAttribute('aria-expanded')) === 'false';
+  await shot(page, 'deck-edit');
+  await page.locator('.sheet').getByRole('button', { name: 'Close' }).click();
+  ok('deck: a card opens with Prices & links closed; tapped, it lists every store with an Open link; the next card starts closed again', deckPrices.closed && deckPrices.links === 6 && nextClosed, JSON.stringify({ ...deckPrices, nextClosed }));
 
   // legality + bracket
   await page.locator('.tabs button:visible', { hasText: 'Check' }).click();
@@ -292,9 +342,24 @@ try {
   await page.getByRole('button', { name: 'Quick add Demonic Tutor', exact: true }).click(); // one-tap path, default printing
   await page.waitForSelector('text=Added Demonic Tutor');
   const addToast = (await page.locator('.toast').innerText()).replace(/\s+/g, ' ');
-  await page.waitForFunction(() => /Clash/.test(document.querySelector('[data-testid=bracket-pill]')?.textContent || ''), null, { timeout: 30000 });
-  ok('adding a Game Changer explains the bracket change and updates the header', /Game Changer \(Tutor\) → Bracket 3 Clash \(was 2\)/.test(addToast), addToast);
+  await page.waitForFunction(() => /Clash/.test(document.querySelector('[data-testid=deck-bracket]')?.textContent || ''), null, { timeout: 30000 });
+  const facts3 = await deckFacts(page);
+  ok(
+    'adding a Game Changer explains the bracket change and updates the top of the deck',
+    /Game Changer \(Tutor\) → Bracket 3 Clash \(was 2\)/.test(addToast) && facts3.bracket === 'Bracket 3 Clash' && facts3.gameChangers === 'Game Changers 1 of 3 allowed',
+    `${addToast} | ${facts3.bracket} | ${facts3.gameChangers}`,
+  );
   await shot(page, 'bracket-toast');
+  // the number is a shortcut to which ones they are
+  await page.locator(onScreen('[data-testid=deck-gamechangers]')).click();
+  const gcList = page.locator(onScreen('.check-part'), { has: page.locator('h3', { hasText: 'Game Changers (1)' }) });
+  await gcList.waitFor({ timeout: 60000 });
+  await page.waitForTimeout(900); // smooth scroll
+  const gcView = await gcList.evaluate((el) => ({ top: Math.round(el.getBoundingClientRect().top), header: Math.round(document.querySelector('.pane:not([hidden]) .header').getBoundingClientRect().bottom), text: el.innerText.replace(/\s+/g, ' ').slice(0, 40), screen: innerHeight }));
+  await shot(page, 'game-changers-list');
+  ok('tapping the number of Game Changers shows which cards they are', /Demonic Tutor/.test(gcView.text) && gcView.top >= gcView.header && gcView.top < gcView.screen / 2, JSON.stringify(gcView));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.locator(onScreen('.tabs button'), { hasText: 'Cards' }).click();
   // return key → versions of the best match, with a warning before adding Permanent Fast Mana
   await page.fill('input[aria-label="Add card by name"]:visible', 'mana vault');
   await page.waitForFunction(() => /^Mana Vault/.test(document.querySelector('.pane:not([hidden]) .dropdown .suggestion-row')?.textContent.trim() || ''), null, { timeout: 30000 });
@@ -501,7 +566,12 @@ try {
   await d2.page.waitForFunction(() => /Bracket \d/.test(document.querySelector('.deck-tile')?.getAttribute('aria-label') || ''), null, { timeout: 30000 }).catch(() => {});
   const tile = await d2.page.locator('.deck-tile').first().getAttribute('aria-label');
   ok('second device sees the deck with all 101 cards', /E2E Atraxa, 101 cards/.test(tile), tile);
-  ok('deck tile shows the estimated bracket', /Bracket 3$/.test(tile), tile);
+  // (the mana symbols used to lie on top of the number of cards)
+  const tileParts = await d2.page.locator('.deck-tile').first().evaluate((t) => {
+    const box = (s) => t.querySelector(s).getBoundingClientRect();
+    return { tags: t.querySelector('.fmt').innerText.replace(/\s+/g, ' ').trim(), count: t.querySelector('.bottom .small').textContent, symbols: t.querySelectorAll('.bottom .mana img').length, clear: box('.bottom .small').right <= box('.bottom .mana').left && [...t.querySelectorAll('.bottom .mana img')].every((i) => i.getBoundingClientRect().left >= box('.bottom .small').right) };
+  });
+  ok('deck tile shows the bracket, the number of Game Changers, and the card count clear of the mana symbols', /Bracket 3, 1 Game Changer$/.test(tile) && tileParts.tags === '3 Clash 1 GC' && /^101 · /.test(tileParts.count) && tileParts.symbols === 4 && tileParts.clear, `${tile} | ${JSON.stringify(tileParts)}`);
   await shot(d2.page, 'device2-decks');
 
   // ---------- Scan tab (photo): the scanned card's page opens with already-have-it; Add one, Add all ----------

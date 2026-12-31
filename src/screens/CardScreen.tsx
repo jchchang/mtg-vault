@@ -1,8 +1,8 @@
-import { useEffect, useId, useMemo, useState } from 'react';
-import { IChevron, IExternal, IFlip, IPlus } from '../components/icons';
+import { useEffect, useMemo, useState } from 'react';
+import { IExternal, IFlip, IPlus } from '../components/icons';
 import { OwnedPanel } from '../components/Owned';
 import { pickScanned, ScanNote } from '../components/ScanNote';
-import { StorePrices } from '../components/StorePrices';
+import { PricesPanel, StorePrices } from '../components/StorePrices';
 import { VersionList } from '../components/VersionList';
 import { Empty, errorToast, Header, Loading, ManaCost, RulesText, Sheet, Stepper, toast, Toggle } from '../components/ui';
 import { bracketImpact, GC_CATEGORY_LABEL, impactText } from '../lib/bracket';
@@ -56,7 +56,6 @@ export default function CardScreen() {
   const [tab, setTab] = usePaneState<'versions' | 'details'>('tab', 'versions');
   /** Prices & links: closed on every newly opened card page; kept as left while on that page (also after a reload) */
   const [pricesOpen, setPricesOpen] = usePaneState('pricesOpen', false);
-  const pricesId = useId();
   const pricing = usePricing();
   const [face, setFace] = useState(0);
   const [addFor, setAddFor] = useState<ScryfallCard | null>(null);
@@ -190,30 +189,26 @@ export default function CardScreen() {
         ))}
       </div>
 
-      <div className={`panel prices-panel${pricesOpen ? ' open' : ''}`} style={{ marginTop: 12 }}>
-        <h3 className="prices-h">
-          <button type="button" className="prices-head" aria-expanded={pricesOpen} aria-controls={pricesId} onClick={() => setPricesOpen((o) => !o)}>
-            <span className="prices-title">
-              <span>Prices &amp; links</span>
-              {/* a long set name is cut off, the number never is */}
-              <span className="tiny muted prices-set">
-                <span className="ellipsis">{card.set_name}</span>
-                <span>&nbsp;· #{card.collector_number}</span>
-              </span>
-            </span>
-            <span className="prices-main" data-testid="prices-main">
-              <span className="prices-val tnum">{pricing.fmtOf(pricing.value(snapFromCard(card), mainFinish))}</span>
-              <span className="tiny muted">{pricing.label()}</span>
-              {mainFinishName !== PLAIN.nonfoil ? <span className="tiny prices-finish">{mainFinishName}</span> : null}
-            </span>
-            <IChevron className="chev" />
-          </button>
-        </h3>
-        {/* the store list (and its Card Kingdom table download) only when opened */}
-        <div id={pricesId} className="prices-body" hidden={!pricesOpen}>
-          {pricesOpen ? <StorePrices card={card} /> : null}
-        </div>
-      </div>
+      <PricesPanel
+        open={pricesOpen}
+        onToggle={() => setPricesOpen((o) => !o)}
+        sub={
+          // a long set name is cut off, the number never is
+          <>
+            <span className="ellipsis">{card.set_name}</span>
+            <span>&nbsp;· #{card.collector_number}</span>
+          </>
+        }
+        main={
+          <>
+            <span className="prices-val tnum">{pricing.fmtOf(pricing.value(snapFromCard(card), mainFinish))}</span>
+            <span className="tiny muted">{pricing.label()}</span>
+            {mainFinishName !== PLAIN.nonfoil ? <span className="tiny prices-finish">{mainFinishName}</span> : null}
+          </>
+        }
+      >
+        <StorePrices card={card} />
+      </PricesPanel>
 
       <div className="pills" style={{ marginTop: 16 }}>
         <button className={`pill ${tab === 'versions' ? 'active' : ''}`} onClick={() => setTab('versions')}>

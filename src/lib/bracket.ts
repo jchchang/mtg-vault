@@ -25,12 +25,13 @@ export interface BracketData {
   combos: ComboRow[];
 }
 
-export const BRACKETS: Record<number, { name: string; turns: string; summary: string }> = {
-  1: { name: 'Exhibition', turns: '~9 turns', summary: 'Theme first. No Game Changers, two-card combos, mass land denial, or chained extra turns.' },
-  2: { name: 'Battlecruiser', turns: '~8 turns', summary: 'Long, incremental games. No Game Changers, two-card combos, mass land denial, or chained extra turns.' },
-  3: { name: 'Clash', turns: '~7 turns', summary: 'Up to 3 Game Changers (no Permanent Fast Mana). No two-card combos, mass land denial, or chained extra turns.' },
-  4: { name: 'High-Power', turns: '~5 turns', summary: 'Up to 6 Game Changers (max 3 Permanent Fast Mana). Combos and extra turns OK. No mass land denial.' },
-  5: { name: 'Unlimited', turns: 'any', summary: 'No restrictions — includes cEDH.' },
+/** `gameChangers`: how many a deck may have (null = no limit) */
+export const BRACKETS: Record<number, { name: string; turns: string; gameChangers: number | null; summary: string }> = {
+  1: { name: 'Exhibition', turns: '~9 turns', gameChangers: 0, summary: 'Theme first. No Game Changers, two-card combos, mass land denial, or chained extra turns.' },
+  2: { name: 'Battlecruiser', turns: '~8 turns', gameChangers: 0, summary: 'Long, incremental games. No Game Changers, two-card combos, mass land denial, or chained extra turns.' },
+  3: { name: 'Clash', turns: '~7 turns', gameChangers: 3, summary: 'Up to 3 Game Changers (no Permanent Fast Mana). No two-card combos, mass land denial, or chained extra turns.' },
+  4: { name: 'High-Power', turns: '~5 turns', gameChangers: 6, summary: 'Up to 6 Game Changers (max 3 Permanent Fast Mana). Combos and extra turns OK. No mass land denial.' },
+  5: { name: 'Unlimited', turns: 'any', gameChangers: null, summary: 'No restrictions — includes cEDH.' },
 };
 
 export const GC_CATEGORY_LABEL: Record<string, string> = {
@@ -165,6 +166,17 @@ export function estimateBracket(
     dataMissing: !data,
     target,
   };
+}
+
+/**
+ * What stands next to a deck's number of Game Changers: how many its bracket allows, or the target bracket once the
+ * user has set one; `over` when the deck has more than its target allows.
+ */
+export function gameChangerRoom(r: BracketResult): { text: string; over: boolean } {
+  const max = BRACKETS[r.target?.bracket ?? r.bracket].gameChangers;
+  if (max === null) return { text: 'no limit', over: false };
+  if (r.target) return { text: `target allows ${max || 'none'}`, over: r.gameChangers.length > max };
+  return { text: max ? `of ${max} allowed` : 'none allowed', over: false };
 }
 
 // ---------------- live bracket while building (name-based, no Scryfall fetch) ----------------

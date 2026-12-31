@@ -1,5 +1,5 @@
 /**
- * Special finishes (Surge Foil, Etched…) and the pictures in the search list, on an emulated iPhone 17 Pro:
+ * Special finishes (Surge Foil, Etched…), long card names and the pictures in the search list, on an emulated iPhone 17 Pro:
  *   node e2e/finishes.mjs <baseUrl> <screenshotDir>
  * No account needed; under a minute.
  */
@@ -24,6 +24,7 @@ const text = async (sel) => (await page.locator(`.pane:not([hidden]) ${sel}`).fi
 const RING_REGULAR = 'd5806e68-1054-458e-866d-1f2470f682b2'; // The One Ring LTR #246: Normal and Foil
 const RING_SURGE = '6e817a37-235f-46fd-b857-9003b2264d10'; // The One Ring LTR #791: only in surge foil
 const THREE = '3c5f48a9-4d6a-4ca6-b99e-d6b1dfac7e04'; // Strategic Planning STA #83: Normal, Foil and Etched
+const LONG = '6904ea20-e504-47da-95a0-08739fdde260'; // Delver of Secrets // Insectile Aberration INR #60
 
 let exitCode = 0;
 const browser = await chromium.launch({ proxy });
@@ -66,6 +67,12 @@ try {
   await page.waitForFunction(() => document.querySelector('.pane:not([hidden]) .print.selected .cn')?.textContent === '#83', null, { timeout: 30000 });
   const three = await columns();
   ok('a card in three finishes has three columns', three.join() === 'Normal,Foil,Etched', three.join(' | '));
+
+  // ---- a double-faced card: its long name must not make the page wider than the phone, with + off the screen ----
+  await page.goto(`${base}#/card/${LONG}`);
+  await page.waitForFunction(() => /Delver of Secrets/.test(document.querySelector('.pane:not([hidden]) .header h1')?.textContent || ''), null, { timeout: 30000 });
+  const long = await page.evaluate(() => ({ screen: screen.width, page: document.documentElement.scrollWidth, plus: Math.round(document.querySelector('.pane:not([hidden]) [aria-label="Add to a list"]').getBoundingClientRect().right) }));
+  ok('a card with a long name fits the screen, with its + button', long.page === long.screen && long.plus <= long.screen, JSON.stringify(long));
 
   // ---- pictures in the search list ----
   await page.locator('nav.tabbar a', { hasText: 'Search' }).click();

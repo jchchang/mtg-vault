@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import cardsJson from './__fixtures__/cards.json';
-import { type BracketData, estimateBracket } from './bracket';
+import { type BracketData, estimateBracket, gameChangerRoom } from './bracket';
 import { checkCommanderDeck, commanderEligibility, copyLimit, type DeckCard, partnerPairing } from './commander';
 import type { Board, ScryfallCard } from './types';
 
@@ -179,5 +179,21 @@ describe('estimateBracket (Dec 14, 2026 rules)', () => {
     const r = bracketOf(['Rhystic Study'], { target: 2 });
     expect(r.target).toMatchObject({ bracket: 2, ok: false });
     expect(bracketOf(['Sol Ring'], { target: 1 })).toMatchObject({ bracket: 1, target: { ok: true } });
+  });
+});
+
+describe('how many Game Changers a deck may have (top of the deck page)', () => {
+  const room = (names: string[], opts = {}) => gameChangerRoom(bracketOf(names, opts));
+  it('without a target: what its bracket allows', () => {
+    expect(room(['Sol Ring'])).toEqual({ text: 'none allowed', over: false });
+    expect(room(['Rhystic Study', 'Cyclonic Rift'])).toEqual({ text: 'of 3 allowed', over: false });
+    expect(room(['Mox Opal'])).toEqual({ text: 'of 6 allowed', over: false });
+    expect(room(['Armageddon'])).toEqual({ text: 'no limit', over: false });
+  });
+  it('with a target: what the target allows, and whether there are too many', () => {
+    expect(room(['Sol Ring'], { target: 3 })).toEqual({ text: 'target allows 3', over: false });
+    expect(room(['Rhystic Study'], { target: 2 })).toEqual({ text: 'target allows none', over: true });
+    expect(room(['Rhystic Study', 'Cyclonic Rift', 'Smothering Tithe', 'Demonic Tutor'], { target: 3 })).toEqual({ text: 'target allows 3', over: true });
+    expect(room(['Mox Opal'], { target: 5 })).toEqual({ text: 'no limit', over: false });
   });
 });

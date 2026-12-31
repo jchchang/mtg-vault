@@ -58,22 +58,28 @@ export default function DecksScreen() {
           // estimated bracket (live, from the deck's cards) next to the target the user set
           const b = (d.format ?? 'commander') === 'commander' && es.length && bracketData ? bracketForEntries(es, bracketData, { ignored: d.ignored, target: d.targetBracket }) : null;
           const over = !!(b && d.targetBracket && b.bracket > d.targetBracket);
+          const gc = b?.gameChangers.length ?? 0;
           return (
-            <button key={d.id} className="deck-tile" onClick={() => navigate(`list/${d.id}`)} aria-label={`${d.name}, ${t.cards} cards${b ? `, Bracket ${b.bracket}` : ''}`}>
+            <button key={d.id} className="deck-tile" onClick={() => navigate(`list/${d.id}`)} aria-label={`${d.name}, ${t.cards} cards${b ? `, Bracket ${b.bracket}, ${gc} Game Changer${gc === 1 ? '' : 's'}` : ''}`}>
               {art ? <img src={art} alt="" loading="lazy" /> : null}
               <div className="top">
                 <div className="nm">{d.name}</div>
                 <div className="fmt">
-                  {FORMATS.find((f) => f.value === d.format)?.label ?? 'Deck'}
                   {b ? (
-                    <span className={`bracket-pill ${over ? 'over' : ''}`} style={{ marginLeft: 6, padding: '1px 7px', fontSize: 11.5 }} title={over ? `Above your target Bracket ${d.targetBracket}` : undefined}>
-                      <span className="n" style={{ width: 16, height: 16, fontSize: 11 }}>{b.bracket}</span>
-                      {b.name}
-                      {d.targetBracket ? ` · target ${d.targetBracket}` : ''}
-                    </span>
-                  ) : d.targetBracket ? (
-                    ` · B${d.targetBracket}`
-                  ) : null}
+                    <>
+                      <span className={`bracket-pill ${over ? 'over' : ''}`} title={over ? `Above your target Bracket ${d.targetBracket}` : undefined}>
+                        <span className="n">{b.bracket}</span>
+                        {b.name}
+                      </span>
+                      <span className="bracket-pill">{gc} GC</span>
+                      {d.targetBracket ? <span className="bracket-pill">target {d.targetBracket}</span> : null}
+                    </>
+                  ) : (
+                    <>
+                      {FORMATS.find((f) => f.value === d.format)?.label ?? 'Deck'}
+                      {d.targetBracket ? ` · B${d.targetBracket}` : ''}
+                    </>
+                  )}
                 </div>
               </div>
               <div className="bottom">

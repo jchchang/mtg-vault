@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import { usePricing } from '../lib/hooks';
 import { PRICE_SOURCES, type PriceSource } from '../lib/pricing';
 import { finishesOf, snapFromCard } from '../lib/scryfall';
@@ -6,7 +6,7 @@ import { ensureStoreDb, useStore } from '../lib/store';
 import { cardKingdomUrl, cardmarketUrl, dragonShieldUrl, goldfishUrl, scryfallUrl, STORE_NAMES, type StoreId, tcgplayerUrl } from '../lib/stores';
 import { finishLabel, PLAIN } from '../lib/treatments';
 import type { Finish, ScryfallCard } from '../lib/types';
-import { IExternal } from './icons';
+import { IChevron, IExternal } from './icons';
 import { Sheet } from './ui';
 
 interface Row {
@@ -88,6 +88,50 @@ export function StorePrices({ card, finish: initial }: { card: ScryfallCard; fin
         Open shows this exact printing on each site for more details. MTGGoldfish and Dragon Shield don't allow copying their prices, so see
         them on their sites. Prices update daily; highlighted = your reference prices.
       </p>
+    </div>
+  );
+}
+
+/**
+ * "Prices & links" as every card view has it: one row, closed until tapped. The store list, and with it the Card Kingdom
+ * table it downloads, is only there while the row is open.
+ */
+export function PricesPanel({
+  open,
+  onToggle,
+  sub = 'TCGplayer, Card Kingdom, Cardmarket and more',
+  main,
+  children,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  /** small print under the title; the sites inside if not given */
+  sub?: ReactNode;
+  /** right end of the row: the main price, where the screen doesn't show it anyway */
+  main?: ReactNode;
+  /** the StorePrices */
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div className={`panel prices-panel${open ? ' open' : ''}`} style={{ marginTop: 12 }}>
+      <h3 className="prices-h">
+        <button type="button" className="prices-head" aria-expanded={open} aria-controls={id} onClick={onToggle}>
+          <span className="prices-title">
+            <span>Prices &amp; links</span>
+            <span className="tiny muted prices-set">{sub}</span>
+          </span>
+          {main ? (
+            <span className="prices-main" data-testid="prices-main">
+              {main}
+            </span>
+          ) : null}
+          <IChevron className="chev" />
+        </button>
+      </h3>
+      <div id={id} className="prices-body" hidden={!open}>
+        {open ? children : null}
+      </div>
     </div>
   );
 }

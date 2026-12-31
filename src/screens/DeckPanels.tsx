@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ColumnChart, RankedBars, SegmentedBar, TableView } from '../components/charts';
 import { IAlert, ICheck, IErr, IInfo } from '../components/icons';
 import { errorToast, Loading, SymbolImg, Toggle } from '../components/ui';
@@ -49,7 +49,10 @@ function IssueRow({ issue }: { issue: Issue }) {
   );
 }
 
-export function DeckCheck({ list, entries }: { list: CardList; entries: Entry[] }) {
+export type CheckPart = 'bracket' | 'gamechangers';
+
+/** `part`: opened from the bracket or the Game Changers at the top of the deck page, so scroll there once it has loaded. */
+export function DeckCheck({ list, entries, part, onPartShown }: { list: CardList; entries: Entry[]; part: CheckPart | null; onPartShown: () => void }) {
   const bracketData = useStore((s) => s.bracketData);
   const dataLoading = useStore((s) => s.dataLoading);
   const deckEntries = useMemo(() => entries.filter((e) => e.board !== 'maybe'), [entries]);
@@ -75,6 +78,13 @@ export function DeckCheck({ list, entries }: { list: CardList; entries: Entry[] 
       { ignored, target: list.targetBracket ?? null },
     );
   }, [deckCards, isCommander, bracketData, ignored, list.targetBracket]);
+
+  const partRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!part || !partRef.current) return;
+    partRef.current.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    onPartShown();
+  }, [part, !bracket]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleIgnore = async (key: string) => {
     const next = ignored.includes(key) ? ignored.filter((k) => k !== key) : [...ignored, key];
@@ -125,7 +135,7 @@ export function DeckCheck({ list, entries }: { list: CardList; entries: Entry[] 
       </div>
 
       {bracket ? (
-        <div className="panel">
+        <div className="panel check-part" ref={part === 'bracket' ? partRef : null}>
           <div className="row" style={{ gap: 14 }}>
             <div className="bracket-num" aria-label={`Bracket ${bracket.bracket}`}>{bracket.bracket}</div>
             <div className="grow">
@@ -171,7 +181,7 @@ export function DeckCheck({ list, entries }: { list: CardList; entries: Entry[] 
 
       {bracket ? (
         <>
-          <div className="panel">
+          <div className="panel check-part" ref={part === 'gamechangers' ? partRef : null}>
             <h3>Game Changers ({bracket.gameChangers.length})</h3>
             {bracket.gameChangers.length === 0 ? <div className="small muted">None.</div> : null}
             {bracket.gameChangers.map((g) => (
